@@ -6,9 +6,12 @@ defined. A skill that needs to know where something lives cites a section here r
 restating it, so a path change is a one-file edit.
 
 The chain is a convention, not an automation: no stage invokes the next; each ends by naming the
-command that would typically follow. **The one exception is `/execute-plan --roadmap`**, which
+command that would typically follow. **The exceptions are `/execute-plan --roadmap`**, which
 invokes `test-feature` and `kevin` itself as part of its own per-item convergence loop — see
-`execute-plan`'s §11.
+`execute-plan`'s §11 — **and every `/execute-plan` mode, which invokes `cleanup-crew`** (main
+session, via the Skill tool) after each approved milestone — see `execute-plan`'s §6b and
+`cleanup-crew`'s "Mid-feature mode". Plan pruning and handoff marking (consumed handoffs are overwritten in place, not deleted) wait
+for the end of the run.
 
 ```
 /map-codebase  →  /plan-feature  →  /execute-plan  →  /test-feature  →  /cleanup-crew
@@ -240,6 +243,44 @@ subagent may still run, but only when the user gives express, in-the-moment perm
 specific use, and only if the harness's own permission mode or tool-allowlist actually lets that
 `Agent`/`Workflow` call through — never a standing "work autonomously" instruction treated as
 pre-authorization, and never a pathway a skill builds toward or falls back to on its own.
+
+**The `/haiku-split` dynamic-mode exception (narrow, user-approved).** `/haiku-split execute-plan`,
+`/haiku-split plan-feature`, `/haiku-split kevin` and `/haiku-split map-codebase` may launch Haiku
+segments (`claude-haiku-4-5-20251001`), and only for the delegation points those skills' own
+`## Haiku delegation (via /haiku-split)` sections name: micro-task code implementation for
+`execute-plan`; ADO fetch, map dossier and roadmap upsert for `plan-feature`; browser driving of
+briefed flows for `kevin`; domain map drafts and doc digests for `map-codebase` (never publishing
+or `--verify`). Every launch (each milestone batch, each correction round, each plan-feature
+batch, each kevin or map-codebase batch) needs the user's own confirmation, and a resume is a new
+run. The main session still does all design, scoring, grading, verification, ledger, git and `cleanup-crew` work,
+and a failed piece is fixed by the main session, never escalated. Plain `/execute-plan`,
+`/plan-feature`, `/kevin` and `/map-codebase`, `test-feature` and `code-review` stay no-subagent;
+`test-feature` and `kevin` run in the main session during the `--roadmap` loop.
+
+---
+
+## Frontmatter conventions
+
+Every skill's `SKILL.md` frontmatter uses these fields:
+
+| Field | Meaning |
+|---|---|
+| `name` | slash-command name |
+| `description` | what the skill does |
+| `when_to_use` | the triggers that should load it |
+| `argument-hint` | arguments shown after the command |
+| `allowed-tools` | tools usable without a prompt |
+| `disable-model-invocation: true` | set on slash-only skills so the model never fires them itself |
+
+- `description` + `when_to_use` together stay **under 1,536 characters**.
+- **No `model:` field.** A skill runs in the calling session's model; model gating is done by the
+  skill's own steps against `_shared/complexity-scoring.md`. `cleanup-crew` in particular has no
+  `model:` field.
+- **`${CLAUDE_SKILL_DIR}` is not used.** Its expansion could not be verified (the invoked skill body
+  is cached for the session), so skills keep fixed `~/.claude/skills/<skill>/` paths; the skill
+  invocation already prints its base directory.
+- Long, rarely-needed procedures go in reference files beside `SKILL.md` (`haiku.md`, `e2e.md`,
+  `publishing.md`, …), read on demand.
 
 ---
 

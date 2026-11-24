@@ -20,9 +20,26 @@ hard-pauses for me at the decisions that are mine to make. One further skill,
 | **`/execute-plan`** | Executes an approved plan milestone by milestone: decomposes into atomic tasks, scores each one, implements and verifies every task itself in the current session under a hard token ceiling, re-checks regressions, and stops at each milestone for me to test. `--roadmap` loops build/test-feature/kevin across every active roadmap item. | source + a ledger |
 | **`/test-feature`** | Grades the implemented feature against its plan at a chosen rigour (`--optimism 1-5`), measuring real coverage at level 3+, tracing the feature end to end with systematic debugging, and checking completeness, security, deployment, pipeline and efficiency. Never spawns subagents — the whole run stays in one evidence trail. Never touches source. | a test report |
 | **`/kevin`** | Plays a careless first-time user through the live frontend — a feature, a whole map domain, or the entire project — deliberately mistyping and misclicking, and reports every bug, crash and confusing moment. Reads the plan/map, never source. | a bug report (+ onboarding doc) |
-| **`/cleanup-crew`** | Stashes, branches off an up-to-date base, restores the work, refreshes docs, and drives a reviewed conventional commit and push ready for a PR. | a branch + commit |
+| **`/cleanup-crew`** | Stashes, branches off an up-to-date base, restores the work, refreshes docs, and drives a reviewed conventional commit and push ready for a PR. Runs in the calling session's own model (no `model:` override). Its handoff step reads the handoff location from your `CLAUDE.md` (falling back to `~/.claude/handoff/`) and marks a consumed handoff by overwriting it in place, not deleting it. | a branch + commit |
 | **`/roadmap-loop`** | Runs the next `Active` row of `.claude/roadmap.md` end to end: its ticket link, `/execute-plan`, a `/test-feature` + `/kevin` + corrections loop until "ship" with no Critical, `/cleanup-crew`, one PR per repo, then stops at green PRs. It works on GitHub or Azure DevOps (chosen per repo from `origin`), never creates a ticket unless given `--issues`, and never merges by default; with `--merge` it also merges on green CI (in the plan's deployment order), pulls `main`, and repeats until the roadmap phase has no Active rows. Standing authorization is scoped to the repos the running plan names (read from the project, never hard-coded). Never spawns subagents. | issues, PRs, merges, a ledger |
+| **`/pigeon`** | Runs one feature end to end through ten fixed personas in a single session, chained by handoff documents each persona writes. Several personas call the pipeline skills above as their substantive step; it hard-pauses at the cost/timeline checkpoint, any backward hop and security findings. `--resume` continues a run. | handoff documents |
 | **`/haiku-split`** | Splits any skill's steps into Haiku-sized tasks and runs them as a chained, context-capped Haiku Workflow with handoff files. Launches only after you confirm each run; judgment and approval steps stay with the main session. | a run folder (task spec + workflow script + notes) |
+
+### Skill frontmatter
+
+Every `SKILL.md` opens with YAML frontmatter:
+
+- `name` — the slash-command name.
+- `description` — what the skill does.
+- `when_to_use` — the triggers that should load it.
+- `argument-hint` — the arguments shown after the command.
+- `allowed-tools` — tools the skill may use without a prompt.
+- `disable-model-invocation: true` — on slash-only skills, so the model never fires them unprompted.
+
+`description` + `when_to_use` together must stay under 1,536 characters, or the listing truncates
+them. Long procedures live in reference files beside `SKILL.md` (`haiku.md`, `e2e.md`,
+`publishing.md`, `stack-checklists.md`, …) that the skill reads on demand; they are copied with
+their skill directory.
 
 `_shared/pipeline-contract.md` holds the artifact paths, repo resolution, `<Name>` derivation, cost
 discipline and the no-subagent policy that these skills read, and
@@ -64,7 +81,7 @@ copy instead:
 
 ```bash
 git clone https://github.com/Steelwool9925/claude-skills.git /tmp/claude-skills
-cp -r /tmp/claude-skills/{execute-plan,plan-feature,test-feature,map-codebase,cleanup-crew,kevin,haiku-split} ~/.claude/skills/
+cp -r /tmp/claude-skills/{execute-plan,plan-feature,test-feature,map-codebase,cleanup-crew,kevin,haiku-split,roadmap-loop,pigeon} ~/.claude/skills/
 cp -r /tmp/claude-skills/ui-ux-pro-max ~/.claude/skills/   # optional — standalone, not pipeline
 cp -r /tmp/claude-skills/tooling ~/.claude/skills/
 mkdir -p ~/.claude/skills/_shared

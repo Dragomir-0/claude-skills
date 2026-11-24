@@ -1,12 +1,10 @@
 ---
 name: execute-plan
 description: >
-  Execute an approved FEATURE_PLAN milestone by milestone: decompose into atomic tasks,
-  implement and verify every one yourself in the current session under a hard token ceiling,
-  re-evaluate regressions, and hard-pause at each milestone for user testing. With --roadmap,
-  works through every Active item in .claude/roadmap.md instead, looping build / test-feature /
-  kevin / corrections per item until both come back clean. Never spawns a subagent. Triggered by
-  /execute-plan.
+  Execute an approved FEATURE_PLAN milestone by milestone in this session under a hard token ceiling, hard-pausing for user testing, then run cleanup-crew on approval. With --roadmap, works every Active item in .claude/roadmap.md. Never spawns a subagent except Haiku micro-tasks via /haiku-split.
+when_to_use: >
+  Use when the user has an approved FEATURE_PLAN and wants it implemented milestone by milestone, or wants every Active roadmap item worked (--roadmap). Slash command: /execute-plan.
+argument-hint: '[--roadmap] [--optimism <1-5>]'
 disable-model-invocation: false
 allowed-tools: Bash, Read, Write, Edit, Glob, Grep, Skill, AskUserQuestion
 ---
@@ -14,8 +12,11 @@ allowed-tools: Bash, Read, Write, Edit, Glob, Grep, Skill, AskUserQuestion
 # execute-plan
 
 **Never spawn a subagent — not via `Agent`, not via `Workflow`, not via any other dispatch
-surface.** You are the sole implementer and the sole verifier: every task's code, every
-verification pass, every ledger line is written by you, in this session, yourself. The plan is
+surface — except Haiku segments launched through `/haiku-split` under the `## Haiku delegation
+(via /haiku-split)` section below, after the user's per-launch confirmation.** Plain
+`/execute-plan` never delegates. You are always the sole verifier: every verification pass and
+every ledger line is written by you, in this session, yourself; unless that section is in force,
+you are also the sole implementer. The plan is
 the source of truth. Artifact paths and cost discipline come from
 `~/.claude/skills/_shared/pipeline-contract.md`. The complexity rubric used in §2 comes from
 `~/.claude/skills/_shared/complexity-scoring.md`, repurposed here as a verification-rigor and
@@ -23,8 +24,8 @@ session-model signal, never as a dispatch tier — there is no tier to dispatch 
 
 ## 0 — Gate
 
-- **`--roadmap` passed?** Skip everything below — go to §11 instead. Roadmap mode processes
-  several plans; the rest of this gate through §10 governs a single plan.
+- **`--roadmap` passed?** Skip everything below — go to §8 instead. Roadmap mode processes
+  several plans; the rest of this gate through §7 governs a single plan.
 - **If plan mode is active, STOP:** "execute-plan implements an approved plan — approve it
   first." This skill executes; it does not write plans.
 - **Locate the plan:** an explicit argument, else the newest `.claude/plans/FEATURE_PLAN_*.md`
@@ -49,7 +50,15 @@ Before starting, print the milestone's projected cost by summing the plan's per-
 While running, check the remaining budget before each task — computed from **actual tokens spent
 so far**, not the original projection. Sum the `tokens=<n>` field off every `STAT` line already
 written to the ledger this milestone (§5 requires each task to log its own real count) and
-subtract that running total from the 350k ceiling. The projection in this section is a
+subtract that running total from the 350k ceiling. Do not re-read the ledger to sum it:
+
+```bash
+node ~/.claude/skills/tooling/cli.mjs ledger.rollupFile '["<ledger path>"]'
+```
+
+returns `{tasks, tokens, remaining, nearCeiling, perRepo, correctionRound, approved, ...}` over the
+whole ledger, so note the `tokens` value when a milestone begins and subtract it to get that
+milestone's spend; `nearCeiling: true` is the hard-stop-and-ask trigger below. The projection in this section is a
 before-the-fact heads-up for the user, useful for exactly one thing: comparing against the
 ledger's actual total at the end (§5 already asks for this). It is never the number a live
 go/no-go decision is made against, because a milestone running hotter than planned must be caught
@@ -77,6 +86,11 @@ goal, files, interfaces produced by earlier tasks, acceptance criteria, and the 
 constraints. If the plan carries a `## Design Direction` and the task touches a UI file, include
 it verbatim in the brief's global constraints — this is what keeps every UI task visually
 consistent without re-deriving style choices per task.
+
+Every brief that adds or changes logic also carries a **test obligation**: the existing test file
+to extend (or "none found"), the branches the change introduces, and the plan test cases it
+satisfies. Tasks that touch only trivial code (§3b) state "no test". Do not decompose "write
+tests" as its own task — tests belong to the task whose branches they cover, so §3b can merge them.
 
 Score each task against its own brief using the task-level rubric in
 `~/.claude/skills/_shared/complexity-scoring.md`. There is no tier to dispatch to — you implement
@@ -124,6 +138,59 @@ confirming it compiles.
 
 If errors are found, fix them yourself and re-verify before moving on.
 
+## 3b — Test economy
+
+The goal is the fewest tests that cover the most lines and branches of the code the milestone
+changed. A test earns its place by covering a line or branch nothing else covers, or by pinning a
+plan acceptance criterion. Apply this to every test you write or touch, in every task.
+
+**Before writing a test, in this order:**
+
+1. **Find an existing test to extend.** Grep the test project for the unit under test. If one
+   exists, add a case, row, or assertion to it rather than a new test.
+2. **Parameterize.** Cases that differ only by input and expected output go in one data-driven test
+   (`[Theory]`/`[TestCase]`, `it.each`, `@pytest.mark.parametrize`, table tests), one row per
+   branch.
+3. **Write a new test only when 1 and 2 cannot hold the case**, and then write the one test whose
+   inputs drive the most uncovered branches through the unit.
+
+**What a test must be:**
+
+- **Behavioural.** It asserts observable output, state change, or a thrown error for a given
+  input. A test that only checks a mock was called, restates the implementation, or has no
+  assertion is rejected.
+- **Non-trivial target.** No tests for getters/setters, DTOs and records, DI wiring, generated
+  code, or framework behaviour.
+- **Plan-mandated tests stay.** Run every plan test case. You may merge one into another test or a
+  parameterized row, but never drop one that covers a unique branch or acceptance criterion.
+
+**Prove it with coverage, line and branch.** Run the project's own coverage tool scoped to the
+files the task changed, before and after adding tests.
+
+- A new test must raise line or branch coverage on a changed file. If it doesn't, merge it into a
+  test that does, or delete it.
+- Keep coverage output out of context: run the coverage command with
+  `quiet-run.runToFile '["<repo root>", "<coverage command>", "<out file>"]'` and read the report
+  with `coverage-summary.summarize '["<lcov.info or cobertura.xml>", {"focus": ["<changed file>"]}]'`
+  (both via `node ~/.claude/skills/tooling/cli.mjs <module>.<export> '[args]'`). Never read the raw
+  report or the command's full output; grep the out file for a failing line.
+- If no coverage tool is configured, tell the user, write `cov=n/a` on the `TESTS` line, and map
+  each branch of the changed code to its test by hand instead. Do not install a tool unasked.
+- Uncovered branches that are unreachable (defensive guards, impossible states) are listed in the
+  report, not given contrived tests.
+
+**Milestone sweep.** Before the §6 hard stop, review every test file the milestone added or
+touched. Merge tests that exercise the same unit through overlapping branches, collapse
+copy-pasted cases into parameterized rows, delete any test whose removal leaves line and branch
+coverage unchanged and no plan test case or acceptance criterion uncovered. Re-run the suite and
+coverage after the sweep to confirm nothing dropped. Then append:
+
+```
+TESTS | milestone=<N> | added=<a> | merged=<m> | dropped=<d> | cov=<line%>/<branch%>
+```
+
+`cov=` is measured on the milestone's changed files, not the whole repo.
+
 ## 4 — Regression re-evaluation
 
 After each task, validate the **integration so far**, not just the new task. If a later task
@@ -154,6 +221,15 @@ against the chosen tier's milestone numbers in the plan itself. A milestone with
 reads as still pending, forever, even after the plan's row is marked `Done` in the roadmap — write
 it in the same breath as printing the hard-stop message, not as an afterthought.
 
+After each approved milestone's cleanup (§6b), append:
+
+```
+CLEANUP | milestone=<N> | commit=<hash> | push=<ok|failed|skipped>
+```
+
+`plan-pruning` and the ledger rollup match only `STAT`, `APPROVED` and `CORRECTIONS` lines, so this
+line is safe alongside them.
+
 `score=` is the task's complexity-scoring result from §2 — keep it even after a later round fixes
 the task, so a resumed run can see how much scrutiny it got without re-deriving the call.
 
@@ -168,30 +244,17 @@ Keep a rollup at the top of the section: total fix rounds, cumulative tokens aga
 ceiling, and a per-repo task count.
 
 Append each `STAT` line yourself, as the last action on that task, before moving to the next one —
-this is pure bookkeeping, not a reason to route it through anything else.
+this is pure bookkeeping, not a reason to route it through anything else. The `ledger` module
+builds and appends every line type (`statLine`, `approvedLine`, `correctionsLine`, `testsLine`,
+`appendLine`), rejecting a missing field or unknown status before a bad line is written; the
+formats above stay the contract.
 
 ## 5b — Cross-repo execution
 
-When the plan names more than one repo:
-
-- **One branch per affected repo.** Each repo is independently versioned, so each needs its own
-  branch off its own `main-windows`/`main`, created in place in that repo's own directory. Create
-  them all before the milestone starts and record the mapping in the ledger — working against
-  the wrong repo directory edits the wrong repository.
-- **Every atomic task names its repo.** The task brief states the repo and its directory; paths
-  inside the brief stay repo-relative. Never work from a path you'd have to resolve against an
-  unstated root.
-- **Verification is per repo, integration is across them.** Verify each task in its own repo, then
-  ask the separate question of whether the repos still agree — a backend route rename verifies
-  perfectly while breaking the client that calls it.
-- **Respect the plan's deployment ordering.** Where a milestone states one, the task order must
-  follow it. If the plan is silent and the change crosses a contract, stop and ask rather than
-  guessing an order.
-- **Contract regeneration is a task, not a cleanup step.** If the plan names a regeneration command
-  (a generated client, a schema, stubs), run it as its own atomic task and verify its output like
-  any other diff.
-- **The 350k ceiling is per milestone, not per repo.** A milestone spanning four repos gets the
-  same budget as one spanning a single repo. Say so when projecting cost.
+Applies only when the plan names more than one repo. **Read `execute-plan/cross-repo.md` (next to
+this file) before §1 and follow it** — one branch per repo, every task names its repo, per-repo
+verification plus cross-repo integration, deployment ordering, contract regeneration as a task, and
+the 350k ceiling per milestone, not per repo.
 
 ## 6 — Isolation and milestone pause
 
@@ -227,88 +290,74 @@ over it.
 
 If the target is not a git repo at all, say so and build in place — there is nothing to branch.
 
-Execute tasks sequentially until the milestone is complete, then **hard stop** and print exactly:
+Execute tasks sequentially until the milestone is complete, run the §3b milestone sweep, then
+**hard stop** and print exactly:
 
 > Milestone [X] complete. Please run your tests and verify the functionality. Type 'Approve' to
 > begin the next milestone, or provide feedback for corrections.
 
 Wait for explicit input. Do not decompose the next milestone until approved. On approval, append
-the milestone's `APPROVED | milestone=<N> | by=user` line to the ledger (§5) before moving on.
+the milestone's `APPROVED | milestone=<N> | by=user` line to the ledger (§5), then run cleanup
+(§6b) before decomposing the next milestone.
+
+## 6b — Cleanup after each approved milestone
+
+Only after the `APPROVED` line is written — never on feedback, never before the user types
+'Approve'. Invoke `cleanup-crew` through the `Skill` tool, in this session, never a subagent and
+never delegated to Haiku. Tell it the milestone number, whether this is the first milestone on the
+branch, and whether the plan has finished. It runs in its *Mid-feature mode*:
+
+- **First milestone** — the full run (stash, base branch, branch name, restore, docs, reviewed
+  commit, push), with one extra hard pause: stay on the `feature/<Name>` branch §6 already created
+  (recommended) or stash and re-branch off base.
+- **Later milestones** — same branch only: drift preflight, docs refresh, summary, reviewed commit
+  and push. No branch work.
+- **Plan pruning and handoff removal** (cleanup steps 8 and 9) are deferred: step 8 runs once the
+  plan has finished (§7 passed, or the roadmap item converged), step 9 only when the whole run has
+  no work left. The plan, ledger and handoff are live recovery state until then.
+- **Cross-repo plan** — once per milestone; the branches already share a name (§5b), so ask
+  stay/re-branch once and confirm each repo's commit separately.
+
+Append the `CLEANUP` ledger line (§5) with the commit hash and push result. If the commit or push
+fails or is declined, do not start the next milestone until the user decides.
 
 ## 7 — Finish
 
 Run the plan's end-to-end verification section plus a final whole-branch review. Declare done
-only when **all** acceptance criteria and test cases pass — evidence before assertions. Then hand
-off to `superpowers:finishing-a-development-branch`, or report status plainly if the target is
-not git.
+only when **all** acceptance criteria and test cases pass — evidence before assertions. Then run
+cleanup-crew's step 8 (plan pruning), and step 9 if no work remains (§6b), and hand off to
+`superpowers:finishing-a-development-branch`, or report status plainly if the target is not git.
 
 ## 8 — Roadmap execution
 
-`/execute-plan --roadmap [--optimism <1-5>]`. A roadmap is just a list of feature plans — the
-register at `.claude/roadmap.md` (container-level too, in a workspace) that `plan-feature` writes.
-This mode works through it instead of a single plan, converging each item before moving to the
-next.
+`/execute-plan --roadmap [--optimism <1-5>]` works through every `Active` row of
+`.claude/roadmap.md`, one item at a time, looping build / `test-feature` / `kevin` / corrections
+until both come back clean (5 correction rounds max, hard pause between items). **Read
+`execute-plan/roadmap.md` (next to this file) now and follow it in full.** Per-milestone hard stops
+and §6b cleanup are unchanged inside it.
 
-**Locate the register.** If `.claude/roadmap.md` doesn't exist, say so and stop — there is
-nothing to execute. Read every row.
+## Haiku delegation (via /haiku-split)
 
-**Select rows.** Only rows with Status `Active` are in scope, in the order they appear in the
-file — that order is the user's own priority, not something to re-sort. Skip `Future` rows: print
-which were skipped and that `plan-feature`'s Design checkpoint means they aren't meant to be built
-yet. Skip rows already `Done`. If nothing is `Active`, say so and stop.
-
-**Before starting, name the cost.** Print how many `Active` rows were found. Each one runs its own
-full build plus a test-feature/kevin convergence loop that can itself repeat several rounds — this
-is a multi-x spend over a single-plan run, the contract's escalation checkpoint. State that plainly
-before the first item starts.
-
-### Per-item convergence loop
-
-For each selected row, in order:
-
-1. **Build.** Run §0 through §7 exactly as normal against that row's Plan path. Nothing about
-   milestone execution changes in roadmap mode — the same per-milestone hard stop in §6 still
-   applies; roadmap mode does not run milestones unattended.
-2. **Grade the diff.** Invoke the `test-feature` skill (`Skill` tool) with
-   `--plan <path> --optimism <n>` (`<n>` is the roadmap invocation's `--optimism`, default 3).
-   `test-feature` never spawns subagents by its own rule — nothing extra to enforce here.
-3. **Grade the live app.** Invoke the `kevin` skill (`Skill` tool) with `--plan <path>`.
-4. **Check convergence** against both reports:
-   - **test-feature clean** — Verdict is not "do not ship", and Critical Failures is empty.
-     (Warnings may remain; those aren't the "major errors" this loop gates on.)
-   - **kevin clean** — Verdict is not "broken", every acceptance criterion/milestone in Coverage
-     is marked exercised (none partial or unreachable — a gap there means Kevin never actually
-     reached part of the feature, the opposite of understanding it completely), and Issues
-     contains no **Critical** entries. (Confusing/Minor may remain.)
-   - Both conditions must hold together.
-5. **Converged** → set the row's Status to `Done` in `.claude/roadmap.md`, print a short summary
-   (what shipped, any remaining Warnings/Confusing/Minor items left for a human to judge), then
-   **hard pause**: ask the user before starting the next `Active` row. Do not auto-advance.
-6. **Not converged** → merge the two reports' Correction Plans into one de-duplicated, repo-tagged
-   task list, and run it through this skill's own §2–§4 decompose/verify/regression loop as a
-   synthetic milestone. Log it on the item's ledger as its own round:
-   ```
-   CORRECTIONS | round=<k> | source=test-feature+kevin | items=<n>
-   ```
-   Then repeat from step 2 — re-grade with fresh test-feature and kevin runs; a correction can
-   introduce a new problem as easily as it fixes the reported one.
-7. **Round ceiling.** 5 correction rounds per item. Reaching it without converging is a hard stop,
-   not a silent continuation: report what's still failing after 5 rounds and ask the user how to
-   proceed — raise the ceiling, accept the item as-is, or drop it from this run. Never loop past it
-   unasked.
-
-**Resuming a roadmap run.** `.claude/roadmap.md`'s Status column is the resume state — rows already
-`Done` are skipped, `Active` rows pick back up at step 1. Check the item's own
-`.claude/plans/<Name>.ledger.md` for the highest `CORRECTIONS round=` line to know which round to
-resume from rather than restarting the loop at round 1.
+Applies **only** when launched as `/haiku-split execute-plan [--args "..."]`; plain `/execute-plan`
+ignores it. Then read `execute-plan/haiku.md` (next to this file) before §2 and follow it: Haiku only
+writes code for micro-tasks; everything else, including tests, verification, the ledger, git and
+§6b cleanup, stays with you.
 
 ## Red flags — STOP
 
 | About to… | Reality |
 |---|---|
-| Spawn a subagent for any part of this — a task, a verifier, a ledger update | Forbidden, unconditionally. You are the sole implementer and verifier for every task. |
+| Spawn a subagent for any part of this — a task, a verifier, a ledger update | Forbidden, unconditionally, except Haiku micro-task implementation launched through `/haiku-split` after the user's confirmation. Verification and the ledger are never delegated. |
+| Launch a Haiku batch for the next milestone, or a correction round, on the previous confirmation | Every batch is a new run with its own confirmation. |
+| Mark a Haiku micro-task done because its progress line says `DONE` | Read its diff yourself (§3). The line is a claim. |
 | Skip the fresh, skeptical re-read in §3 because you just wrote the diff | That's exactly the diff most likely to get a rubber-stamp. Re-derive intent from the brief before checking the code. |
 | Treat a task scored 8-10 as routine because you implemented it yourself | Tell the user the score; ask whether the session should be running Opus tier before continuing. |
+| Add a new test file or test method without checking for an existing one to extend | §3b step 1. Extend or parameterize first; new tests are the last resort. |
+| Keep a test because "more coverage can't hurt" | A test that adds no line or branch coverage and covers no plan case is deleted or merged. |
+| Write a test that only verifies a mock call, restates the code, or asserts nothing | Rejected under §3b. Assert observable behaviour. |
+| Write tests for getters, DTOs, DI wiring or generated code | Trivial targets get no test. |
+| Skip the milestone sweep because every task's tests already looked minimal | Overlap only shows across tasks. Run it before the hard stop. |
+| Drop a plan-mandated test to hit the minimum | Merge it, never drop it if it covers a unique branch or acceptance criterion. |
 | Silently pass the 350k ceiling | Hard-stop and ask. The ceiling is the point. |
 | Declare "done" without running the plan's verification | Run it. Evidence first. |
 | Skip verification because "this task is trivial" | Trivial tasks break integration. Verify every one. |
@@ -321,6 +370,11 @@ resume from rather than restarting the loop at round 1.
 | Auto-advance to the next roadmap item without asking | §8 step 5 is a hard pause. Ask before starting the next item. |
 | Keep looping corrections past the round ceiling | 5 rounds, then stop and ask. Never loop past it unasked. |
 | Execute a `Future` roadmap row | Skip it — plan-feature's Design checkpoint means it isn't meant to be built yet. |
+| Skip cleanup-crew after an approved milestone | §6b is part of the milestone. Run it after the `APPROVED` line, every time. |
+| Run cleanup-crew before the user types 'Approve', or on feedback | Only an approval triggers it. Feedback means corrections, not a commit. |
+| Run cleanup-crew's plan pruning or handoff removal mid-run | Steps 8 and 9 are deferred (§6b); the plan, ledger and handoff are live recovery state. |
+| Delegate cleanup-crew to Haiku or any subagent | It stays in the main session, including under `/haiku-split`. |
+| Start the next milestone after a failed or declined commit or push | Stop and let the user decide first. |
 
 ## Next step
 

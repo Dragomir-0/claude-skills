@@ -1,10 +1,10 @@
 ---
 name: map-codebase
 description: >
-  Use when a repository or multi-repo workspace needs its architecture map built or refreshed:
-  before planning a feature, when no maps exist or a drift check reports cited paths that no
-  longer resolve, or when a session would otherwise have to read source to learn how a feature
-  flows end to end. Invoked as /map-codebase.
+  Build or refresh the architecture map of a repo or multi-repo workspace: before planning a feature, when no maps exist, or when a drift check reports stale cited paths.
+when_to_use: >
+  Use before planning a feature, when no architecture maps exist, or when a drift check reports stale cited paths. Slash command: /map-codebase.
+argument-hint: '[--update] [--verify]'
 disable-model-invocation: false
 allowed-tools: Bash, Read, Write, Edit, Glob, Grep, Artifact
 ---
@@ -226,63 +226,12 @@ whole mechanism, and skipping it makes the next run pay this run's discovery cos
 
 ## Publishing
 
-**Every map this skill writes is also published as an Artifact.** The file on disk stays the
-source of truth that `/plan-feature` and `/execute-plan` read; the artifact is the copy a person
-can open and share without cloning the repo. One artifact per file, `index.md` included — a run
-that writes seven files publishes seven artifacts.
-
-### Model
-
-**Never spawn a subagent for this.** By the time a map reaches this section its content is
-finished and has passed `verify` — publishing is a mechanical read-URL/call-tool loop, but you do
-it yourself, in this session: one file at a time, or the whole batch when several maps changed in
-a run. For a republish, read the existing URL from `## Published artifacts` first — the tool
-refuses to overwrite an artifact this conversation hasn't read — then publish and fold the
-resulting URL(s) into `## Published artifacts` yourself.
-
-**Publish the `.md` file itself.** This is the explicit skill instruction the Artifact tool's
-format rule requires, and it is deliberate: rendering a map as HTML would fork its content, and a
-forked copy drifts from the file `verify` checks. Pass the map's path straight to the Artifact
-tool — no rewriting, no design pass, no `artifact-design`.
-
-Per file, pass:
-
-- **`file_path`** — the map on disk.
-- **`description`** — `<repo> · <what this map covers>`. A markdown artifact takes its filename as
-  its title, so several repos will each contribute a `data-layer`; the description is the only
-  thing separating them in the gallery. Make it specific.
-- **`favicon`** — on a first publish only. Pick one emoji for the whole run so a repo's maps read
-  as a set. Never pass it on a redeploy: the icon is how someone finds the tab again.
-
-### Republish, never duplicate
-
-`index.md` carries a `## Published artifacts` table pairing each map with its URL. **Read it
-before publishing anything.** For every map already listed, pass its `url` so the publish
-**updates that artifact in place**. Publishing without `url` from a later session creates a
-*second* artifact instead, and the link a teammate bookmarked quietly goes stale.
-
-The tool refuses to overwrite an artifact this conversation has not read, so on `--update`: read
-each URL first, then build the republish on what came back. Write the table back afterwards,
-adding a row for every map published for the first time.
-
-Record the URLs as plain markdown links, **not in backticks**. `verify`'s drift checker only
-inspects backticked tokens, and a URL has no business being resolved as a repo path.
-
-### Guardrail
-
-Publishing sends the map to an external service. Artifacts start private, but the copy has left
-the machine either way — so the contract's read-only guardrail matters more here, not less:
-
-**Run `verify` before publishing, not after.** Its `guardrail` array is the only thing standing
-between a secret-shaped string in a map and a published copy of one. If it reports any hit, fix
-the map and re-run; **do not publish a map that failed the guardrail check.**
-
-Nothing about publishing relaxes what a map may contain. No commands outside
-`## Build & test commands`, no secrets, no file contents — the same rules, now with a wider
-audience.
-
-If publishing is unavailable or refused, say so plainly, leave the files on disk, and finish the
-run. The maps are the deliverable; the artifacts are a convenience.
+Every map written is also published as an Artifact (one per file, `index.md` included); the file on
+disk stays the source of truth. Once the maps are finished, **run `verify` first and do not publish
+a map that failed its `guardrail` check**, then read `map-codebase/publishing.md` (next to this
+file) and follow it: publish the `.md` file itself, in this session, never via a subagent; read
+`## Published artifacts` first and pass each existing `url` so a republish updates in place. If
+publishing is unavailable or refused, say so, leave the files on disk and finish the run.
 
 ## Staleness check
 
@@ -292,6 +241,14 @@ A map is also stale if a spot-check fails — `Glob` the first three entries of 
 section and the target of the first `## Search hints` line.
 
 One cheap `Glob` batch decides this. **Never re-walk the tree "to make sure."**
+
+## Haiku delegation (via /haiku-split)
+
+Applies **only** when launched as `/haiku-split map-codebase [--args "..."]`; plain `/map-codebase`
+ignores it and never delegates, and `--verify` never delegates. Then read `map-codebase/haiku.md`
+(next to this file) before Preflight and follow it: Haiku may only digest long project docs and draft
+domain maps; scan, domain carving, `index.md`, the ledger, every `verify` run and all publishing stay
+with you, and you check every draft against source.
 
 ## Common mistakes
 

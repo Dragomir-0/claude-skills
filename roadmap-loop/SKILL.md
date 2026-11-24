@@ -6,8 +6,12 @@ description: >
   kevin has no Critical issues, then cleanup-crew, one PR per repo, and stop at green PRs. With
   --merge only: merge on green CI (in the plan's deployment order), pull main, and repeat until the
   roadmap phase has no Active rows. Never merges by default. Never spawns a
-  subagent. Triggered by /roadmap-loop.
+  subagent.
+when_to_use: >
+  Use when the user wants the next Active row of .claude/roadmap.md taken through plan execution, test and kevin loops, cleanup and PRs. Slash command: /roadmap-loop.
+argument-hint: '[--merge] [--issues]'
 disable-model-invocation: true
+allowed-tools: Bash, Read, Write, Edit, Glob, Grep, Skill, AskUserQuestion
 ---
 
 # roadmap-loop
