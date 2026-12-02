@@ -1,5 +1,6 @@
 ---
 name: plan-feature
+model: sonnet
 description: >
   Turn an Azure DevOps ticket or written description into a three-tier implementation plan with File Impact Manifests, scored effort, milestones and hard pauses. Reads the architecture maps; writes only the plan file.
 when_to_use: >

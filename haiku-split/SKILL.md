@@ -5,7 +5,7 @@ description: >
 when_to_use: >
   Use only when the user explicitly asks to split a skill into Haiku-sized chained tasks. Slash command: /haiku-split.
 argument-hint: '<skill-name|path> [--limit <tokens>] [--task-size <tokens>] [--max-segments <n>] [--args "<args for target>"]'
-disable-model-invocation: false
+disable-model-invocation: true
 allowed-tools: Bash, Read, Write, Edit, Glob, Grep, AskUserQuestion, Workflow
 ---
 
@@ -185,3 +185,26 @@ target defines. The main session adds it to the target's ledger or budget the wa
 - Never modify the target skill or any file under `~/.claude/skills` other than this skill's own.
 - Dynamic mode applies only to a target that carries its own `## Haiku delegation` section. Never
   invent delegation points a target does not name.
+
+## Authorization (moved from ~/.claude/CLAUDE.md, 2026-12-02)
+
+`/haiku-split` is a second, narrow exception: the user running it and confirming the launch prompt
+(§6 of that skill) counts as the ad hoc request for that one run only. The confirmation never
+carries to another run, a resume, or another skill, and every segment it launches must obey the
+context-barrier rules in `~/.claude/skills/_shared/context-barrier-rules.md`.
+
+Within that exception, `execute-plan`, `plan-feature`, `kevin` and `map-codebase` are named
+dynamic-mode targets of `/haiku-split` (`/haiku-split execute-plan ...`,
+`/haiku-split plan-feature ...`, `/haiku-split kevin ...`, `/haiku-split map-codebase ...`). Each
+launch is confirmed separately (every milestone batch, correction round, plan-feature batch, kevin
+batch — one per `--plan`/`--domain` run, one per domain in `--e2e` — and map-codebase batch, one
+per full build or `--update`). Delegation is limited to what each skill's `## Haiku delegation (via /haiku-split)`
+section names: `execute-plan` micro-task code implementation only (main session splits, verifies
+every diff, keeps the ledger and git); `plan-feature` ADO fetch, map dossier and roadmap upsert
+only; `kevin` browser driving of briefed flows only (main session keeps app setup, grading,
+UI/UX critique, cross-domain journey and reports, and replays every Critical/blocking finding);
+`map-codebase` domain map drafts and long-doc digests only (main session keeps scan, domain
+carving, `index.md`, ledger, `verify`, and all publishing, and checks every draft's flows and side
+effects against source; `--verify` never delegates). A failed piece is fixed by the main session,
+never escalated. Plain `/execute-plan`, `/plan-feature`, `/kevin` and `/map-codebase`,
+`test-feature` and `code-review` stay no-subagent.

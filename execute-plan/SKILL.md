@@ -326,7 +326,7 @@ fails or is declined, do not start the next milestone until the user decides.
 Run the plan's end-to-end verification section plus a final whole-branch review. Declare done
 only when **all** acceptance criteria and test cases pass — evidence before assertions. Then run
 cleanup-crew's step 8 (plan pruning), and step 9 if no work remains (§6b), and hand off to
-`superpowers:finishing-a-development-branch`, or report status plainly if the target is not git.
+`finishing-a-development-branch`, or report status plainly if the target is not git.
 
 ## 8 — Roadmap execution
 

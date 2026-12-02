@@ -4,7 +4,7 @@ Read by `test-feature/SKILL.md` §2b at optimism 1+ (execution depth scales with
 
 ## 2b — End-to-end trace (systematic debugging)
 
-**REQUIRED BACKGROUND:** invoke `superpowers:systematic-debugging` and apply its Phase 1–3 here.
+**REQUIRED BACKGROUND:** invoke `systematic-debugging` and apply its Phase 1–3 here.
 Phase 4 (implementing a fix) does **not** apply: this skill never edits source, so every root
 cause found becomes a Correction Plan item.
 

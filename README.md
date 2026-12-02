@@ -82,10 +82,11 @@ copy instead:
 ```bash
 git clone https://github.com/Steelwool9925/claude-skills.git /tmp/claude-skills
 cp -r /tmp/claude-skills/{execute-plan,plan-feature,test-feature,map-codebase,cleanup-crew,kevin,haiku-split,roadmap-loop,pigeon} ~/.claude/skills/
+cp -r /tmp/claude-skills/{systematic-debugging,test-driven-development,executing-plans,writing-plans,finishing-a-development-branch} ~/.claude/skills/
 cp -r /tmp/claude-skills/ui-ux-pro-max ~/.claude/skills/   # optional — standalone, not pipeline
 cp -r /tmp/claude-skills/tooling ~/.claude/skills/
 mkdir -p ~/.claude/skills/_shared
-cp /tmp/claude-skills/_shared/{pipeline-contract.md,complexity-scoring.md} ~/.claude/skills/_shared/
+cp /tmp/claude-skills/_shared/{pipeline-contract.md,complexity-scoring.md,context-barrier-rules.md} ~/.claude/skills/_shared/
 ```
 
 `tooling/` isn't optional: every skill's model-gate lookups, and every step of `cleanup-crew`,
@@ -100,12 +101,15 @@ should be listed (`ui-ux-pro-max` has no slash command; it loads on relevance). 
 ~/.claude/skills/
 ├── _shared/pipeline-contract.md
 ├── _shared/complexity-scoring.md
+├── _shared/context-barrier-rules.md   chained, context-capped segment rules (/haiku-split)
 ├── cleanup-crew/SKILL.md
 ├── execute-plan/SKILL.md
 ├── kevin/SKILL.md
 ├── map-codebase/         SKILL.md + map.mjs + 3 test scripts
 ├── plan-feature/SKILL.md
 ├── test-feature/SKILL.md
+├── systematic-debugging/, test-driven-development/, executing-plans/,
+│   writing-plans/, finishing-a-development-branch/   extracted from superpowers (MIT)
 ├── tooling/              cli.mjs + lib/ + config/ — see tooling/README.md
 └── ui-ux-pro-max/        SKILL.md + data/ + scripts/ — standalone, not part of the pipeline
 ```
@@ -114,19 +118,21 @@ should be listed (`ui-ux-pro-max` has no slash command; it loads on relevance). 
 
 ## Dependencies
 
-### Required — the `superpowers` plugin
+### Bundled — skills extracted from `superpowers`
 
-`/execute-plan` hands off to `superpowers:using-git-worktrees` for workspace isolation and
-`superpowers:finishing-a-development-branch` when the work is done. Without the plugin,
-`/execute-plan` loses its isolation step.
+The `superpowers` plugin is **no longer required**. The five of its skills the pipeline uses live
+in this repo under the same names, without the `superpowers:` prefix, adapted to the no-subagent,
+no-worktree policy (each carries the upstream MIT licence as `LICENSE-superpowers.txt`):
 
-Install it from inside Claude Code:
+| Skill | Used by |
+|---|---|
+| `systematic-debugging` | `/test-feature` trace (Phase 1–3) |
+| `finishing-a-development-branch` | `/execute-plan` §7 |
+| `executing-plans` | inline, task-by-task plan execution (+ `scripts/` helpers) |
+| `writing-plans` | writing task-by-task plans from a spec |
+| `test-driven-development` | test-first implementation |
 
-```
-/plugin
-```
-
-Add the `anthropics/claude-plugins-official` marketplace, then install **superpowers**.
+`/execute-plan` isolates work on an in-place branch, never a worktree.
 
 ### Required — Node
 
@@ -181,7 +187,7 @@ Skills are re-read at session start, so a `git pull` takes effect on the next Cl
 
 ## What is deliberately *not* here
 
-- **Plugin skills** (`superpowers`, `skill-creator`, `frontend-design`, `dataviz`, …) — these
+- **Plugin skills** (`skill-creator`, `frontend-design`, `dataviz`, …) — these
   live in `~/.claude/plugins/cache/` and are reinstalled from the marketplace, not copied. Their
   install records store absolute paths that would be wrong on another machine.
 - **`~/.claude/CLAUDE.md`** — global instructions (file-access rules, response format). Separate

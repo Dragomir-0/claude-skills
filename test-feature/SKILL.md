@@ -163,7 +163,7 @@ If the plan names more than one repo (its `**Repos:**` line and the manifest's R
 
 Coverage says which lines ran, not whether the feature works entry to exit. **Read
 `test-feature/trace.md` (next to this file) before tracing and follow it in full:** invoke
-`superpowers:systematic-debugging` (Phase 1–3 only, never edit source), trace entry point → layers →
+`systematic-debugging` (Phase 1–3 only, never edit source), trace entry point → layers →
 persistence → response, reproduce, instrument boundaries without touching source, one hypothesis at a
 time, record trigger/evidence/root cause. The depth table scales with `--optimism`; cross-repo
 features are traced across the seam.
