@@ -7,6 +7,11 @@ Receives: the plan's path, the ledger's path, the test/kevin/load results.
 
 Run `security-review` against the implementation.
 
+## Advisor
+
+Once the `security-review` findings are saved, call `advisor` (SKILL.md §2a) to test them for
+missed vulnerability classes and false positives before the hard pause.
+
 ## Hard pause — always
 
 Regardless of outcome (clean or findings), the handoff is shown to the user before the run

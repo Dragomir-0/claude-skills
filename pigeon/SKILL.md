@@ -15,8 +15,9 @@ allowed-tools: Bash, Read, Write, Edit, Glob, Grep, Skill, AskUserQuestion
 this session adopting new operating instructions and writing/reading a file, never a dispatch.
 This skill reads `_shared/pipeline-contract.md` for repo resolution, `<Name>` derivation, the
 telegraph convention and cost discipline, and `_shared/complexity-scoring.md` is never consulted
-directly. Each persona has one required model, enforced by the model gate in §2 step 1a; any
-model-tier gate inside a skill a persona invokes still applies on top of it, unchanged.
+directly. Each persona has a minimum model, enforced by the model gate in §2 step 1a; any
+model-tier gate inside a skill a persona invokes still applies on top of it, unchanged. Judgment
+steps get Opus-level review through the native `advisor` tool (§2a), not through model switches.
 
 Usage:
   `/pigeon "<task description>" [--name <Name>]`
@@ -40,19 +41,22 @@ Usage:
 
 | # | Persona-id | File | Required model | Role |
 |---|---|---|---|---|
-| 1 | `task-researcher` | `personas/01-task-researcher.md` | Opus 5.5 (`claude-opus-5-5`) | entry point; defines the problem |
-| 2 | `business-aligner` | `personas/02-business-aligner.md` | Opus 5.5 (`claude-opus-5-5`) | locates it, runs `plan-feature`, cost/timeline checkpoint |
+| 1 | `task-researcher` | `personas/01-task-researcher.md` | Sonnet 5.5 (`claude-sonnet-5-5`) | entry point; defines the problem |
+| 2 | `business-aligner` | `personas/02-business-aligner.md` | Sonnet 5.5 (`claude-sonnet-5-5`); Opus 5.5 (`claude-opus-5-5`) when `plan-feature` scores the feature 8–10 | locates it, runs `plan-feature`, cost/timeline checkpoint |
 | 3 | `ui-designer` | `personas/03-ui-designer.md` | Sonnet 5.5 (`claude-sonnet-5-5`) | designs new UI — conditional, skipped when no frontend surface |
 | 4 | `software-developer` | `personas/04-software-developer.md` | Sonnet 5.5 (`claude-sonnet-5-5`) | runs `execute-plan` |
 | 5 | `test-engineer` | `personas/05-test-engineer.md` | Sonnet 5.5 (`claude-sonnet-5-5`) | runs `test-feature`, `kevin`, Docker load-test verification |
 | 6 | `cybersecurity-expert` | `personas/06-cybersecurity-expert.md` | Opus 5.5 (`claude-opus-5-5`) | runs `security-review` |
 | 7 | `refactor-developer` | `personas/07-refactor-developer.md` | Sonnet 5.5 (`claude-sonnet-5-5`) | runs `simplify` |
 | 8 | `infrastructure-specialist` | `personas/08-infrastructure-specialist.md` | Sonnet 5.5 (`claude-sonnet-5-5`) | lists CI/CD requirements, never executes them |
-| 9 | `release-notes-writer` | `personas/09-release-notes-writer.md` | Haiku 5.5 (`claude-haiku-5-5`) | client-facing summary |
+| 9 | `release-notes-writer` | `personas/09-release-notes-writer.md` | Sonnet 5.5 (`claude-sonnet-5-5`) | client-facing summary |
 | 10 | `ship` | `personas/10-ship.md` | Sonnet 5.5 (`claude-sonnet-5-5`) | runs `cleanup-crew`; terminal |
 
 The required model is also written as a `Required model:` line at the top of each persona file;
-the two must agree (this table is the source of truth if they ever drift).
+the two must agree (this table is the source of truth if they ever drift). It is a **minimum**
+(Haiku < Sonnet < Opus). Only Opus personas (6) justify a switch; every model change busts the
+prompt cache, so personas are sized to avoid switching. Persona 2 defers its Opus escalation to
+`plan-feature`'s own complexity gate (score 8–10), which asks the user to `/model` itself.
 
 ## 2 — The hop loop
 
@@ -63,10 +67,12 @@ Repeat until a handoff's `Next:` is `"none — run complete"`:
    **1a. Model gate** — runs before the persona file is loaded and before any persona work, on
    every hop including the first, backward hops and resumes:
    - Read the required model from the §1 table and compare it to the model this session is
-     running (the model ID in the system prompt's "You are powered by …" line). **Exact match
-     only** — a stronger model than required does not pass.
-   - Match → continue to step 2.
-   - Mismatch → **hard stop.** Do no persona work, write no handoff, change nothing. Say, plainly:
+     running (the model ID in the system prompt's "You are powered by …" line). The requirement
+     is a **minimum** (Haiku < Sonnet < Opus). For persona 2 the minimum is Sonnet; the Opus
+     escalation is `plan-feature`'s own gate and is not re-checked here.
+   - Running model equals or exceeds the minimum → continue to step 2. If it exceeds it, add one
+     line to the telegraph: "running <model>; <persona> needs only <minimum>". Never stop for it.
+   - Running model is below the minimum → **hard stop.** Do no persona work, write no handoff, change nothing. Say, plainly:
      the persona, the required model, the running model, and the one fix: run
      `/model <required-id>`, then `/pigeon --resume <Name>` (the previous handoff already names
      this persona in `Next:`). On hop 1 of a fresh run there is no handoff yet, so the fix is
@@ -100,6 +106,21 @@ Repeat until a handoff's `Next:` is `"none — run complete"`:
    cycle indefinitely.
 8. Set current persona = the named `Next:` persona and go to step 1.
 
+## 2a — Advisor (native `advisor` tool)
+
+`advisor` takes no parameters: it forwards this whole conversation to the stronger reviewer model
+(`advisorModel` in settings). It is a call in this session, never a subagent, and it does not
+change the running model or count toward the §2 step 1a gate. Personas with an `Advisor:` line
+call it at the points that line names; use the same pattern everywhere:
+
+- before committing to an approach, after orientation (reading the handoff and plan);
+- before writing the handoff, only once the deliverable is saved to disk;
+- whenever stuck or changing approach.
+
+If the advice contradicts evidence already gathered, make one more call to reconcile before
+switching. At most 3 calls per persona per hop. Give its advice serious weight; adapt only on
+evidence that contradicts it.
+
 ## 3 — Conditional skip: `ui-designer`
 
 The skip decision is `business-aligner`'s own (persona 2's file), not a second check here: it
@@ -124,9 +145,10 @@ folder, keeping only `RUN_LOG.md`.
 ## Rules
 
 - Never spawn a subagent, anywhere in this skill.
-- Every persona runs only on its required model (§1 table), enforced by the §2 step 1a gate:
-  exact match, hard stop on mismatch, lifted per hop only by the user typing "i waive the model
+- Every persona runs on at least its required model (§1 table), enforced by the §2 step 1a gate:
+  hard stop when below, lifted per hop only by the user typing "i waive the model
   change". A skill a persona invokes keeps its own model-tier gates on top of this one.
+- Personas with an `Advisor:` line call the native `advisor` tool per §2a; it is never a subagent.
 - Never switch, claim to switch, or pretend to have switched models — only the user can run
   `/model`.
 - Handoff numbering is call order, never persona order; a file is never overwritten.

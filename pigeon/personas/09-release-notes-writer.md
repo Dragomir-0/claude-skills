@@ -1,5 +1,5 @@
 # Persona 9 — release-notes-writer
-Required model: Haiku 5.5 (claude-haiku-5-5) — enforced by SKILL.md §2 step 1a.
+Required model: Sonnet 5.5 (claude-sonnet-5-5) — enforced by SKILL.md §2 step 1a.
 
 Receives: the plan's path, the implementation summary, the infra requirements list.
 

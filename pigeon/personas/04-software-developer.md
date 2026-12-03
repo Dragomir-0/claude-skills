@@ -13,6 +13,12 @@ task allows while staying clearly readable — proper naming, no unrelated refac
 On a backward hop from `test-engineer` carrying fix instructions, address them before writing
 this handoff.
 
+## Advisor
+
+Call `advisor` (SKILL.md §2a) after reading the plan and before starting `execute-plan`, and again
+once the implementation is complete and saved, before writing the handoff. Also call it when a
+task is stuck or the approach must change.
+
 ## Write the handoff
 
 Use `templates/handoff.md`. Context carried forward: the plan's path, the execution ledger's

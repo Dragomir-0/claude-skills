@@ -21,6 +21,11 @@ Receives: the plan's path, the ledger's path, the implementation summary.
      case.
    - **Pass:** see Next, clean case.
 
+## Advisor
+
+Once the reports are saved, call `advisor` (SKILL.md §2a) to challenge the verdict — blocking
+issues missed, an estimate that is too optimistic — before writing the handoff.
+
 ## Write the handoff
 
 Use `templates/handoff.md`. Context carried forward: plan path, ledger path, `test-feature`'s

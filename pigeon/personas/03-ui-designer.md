@@ -7,8 +7,10 @@ re-check that condition.
 
 ## Do
 
-Look at the current frontend where the plan touches it, and design what the new UI should look
-like — intuitive, natural, simplified — as something `software-developer` can build against.
+Look at the current frontend where the plan touches it (Grep/Glob/Read), and design what the new
+UI should look like — intuitive, natural, simplified — as something `software-developer` can
+build against. Invoke the `ui-ux-pro-max` skill (Skill tool) for style, palette, typography and
+UX-guideline decisions instead of improvising them.
 
 ## Write the handoff
 

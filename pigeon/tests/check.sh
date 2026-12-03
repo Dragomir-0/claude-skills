@@ -65,10 +65,17 @@ need_str SKILL.md "i waive the model change"
 for p in "$DIR"/personas/*.md; do
   need_str "personas/$(basename "$p")" "Required model:"
 done
-for pair in 01-task-researcher:claude-opus-5-5 02-business-aligner:claude-opus-5-5             03-ui-designer:claude-sonnet-5-5 04-software-developer:claude-sonnet-5-5             05-test-engineer:claude-sonnet-5-5 06-cybersecurity-expert:claude-opus-5-5             07-refactor-developer:claude-sonnet-5-5 08-infrastructure-specialist:claude-sonnet-5-5             09-release-notes-writer:claude-haiku-5-5 10-ship:claude-sonnet-5-5; do
+for pair in 01-task-researcher:claude-sonnet-5-5 02-business-aligner:claude-sonnet-5-5             03-ui-designer:claude-sonnet-5-5 04-software-developer:claude-sonnet-5-5             05-test-engineer:claude-sonnet-5-5 06-cybersecurity-expert:claude-opus-5-5             07-refactor-developer:claude-sonnet-5-5 08-infrastructure-specialist:claude-sonnet-5-5             09-release-notes-writer:claude-sonnet-5-5 10-ship:claude-sonnet-5-5; do
   need_str "personas/${pair%%:*}.md" "(${pair#*:})"
   need_str SKILL.md "${pair#*:}"
 done
+
+# Advisor: shared rule plus the personas that call it
+need_str SKILL.md "2a — Advisor"
+for p in 01-task-researcher 02-business-aligner 04-software-developer 05-test-engineer 06-cybersecurity-expert; do
+  need_str "personas/$p.md" "advisor"
+done
+need_str personas/03-ui-designer.md "ui-ux-pro-max"
 
 [ "$FAIL" -eq 0 ] && echo "OK: pigeon structure valid" && exit 0
 exit 1
