@@ -1,14 +1,6 @@
 ---
 name: pigeon
-description: >
-  Runs one feature end-to-end through ten fixed personas in a single continuous session, chained
-  via handoff documents that each persona writes, naming the next persona to pick it up. Several
-  personas invoke an existing pipeline skill (plan-feature, execute-plan, test-feature, kevin,
-  security-review, simplify, cleanup-crew) as their substantive step rather than reinventing it.
-  Hard-pauses at the business aligner's cost/timeline checkpoint, any backward hop, and the
-  cybersecurity expert's findings.
-when_to_use: >
-  Use when the user wants one feature taken end to end through the ten-persona pipeline in a single session, or resumed with --resume. Slash command: /pigeon.
+description: Run one feature end-to-end through ten chained personas in one session (handoff docs; hard pauses at cost checkpoint, backward hops, security findings); --resume supported. Triggered by /pigeon.
 argument-hint: '"<task description>" [--name <Name>] | --resume <Name>'
 disable-model-invocation: false
 allowed-tools: Bash, Read, Write, Edit, Glob, Grep, Skill, AskUserQuestion
@@ -32,6 +24,8 @@ Usage:
 
 ## 0 — Resolve
 
+0. Read `pipeline-contract.md` by section only (Grep `^#`, then Read with offset/limit): "Repo
+   resolution", "Name derivation", "Telegraph before acting", "Cost discipline".
 1. Resolve the target repo by walking up to the nearest `.git`, per `pipeline-contract.md` "Repo
    resolution". If there is none, say so plainly and stop.
 2. Derive `<Name>` exactly per `pipeline-contract.md` "Name derivation" (ADO id, or a kebab-case

@@ -1,9 +1,6 @@
 ---
 name: execute-plan
-description: >
-  Execute an approved FEATURE_PLAN milestone by milestone in this session under a hard token ceiling, hard-pausing for user testing, then run cleanup-crew on approval. With --roadmap, works every Active item in .claude/roadmap.md. Never spawns a subagent except Haiku micro-tasks via /haiku-split.
-when_to_use: >
-  Use when the user has an approved FEATURE_PLAN and wants it implemented milestone by milestone, or wants every Active roadmap item worked (--roadmap). Slash command: /execute-plan.
+description: Execute an approved FEATURE_PLAN milestone by milestone in-session under a 350k token ceiling with user-test pauses, then cleanup-crew; --roadmap works Active roadmap items. Use for /execute-plan.
 argument-hint: '[--roadmap] [--optimism <1-5>]'
 disable-model-invocation: false
 allowed-tools: Bash, Read, Write, Edit, Glob, Grep, Skill, AskUserQuestion

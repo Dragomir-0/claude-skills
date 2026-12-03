@@ -1,9 +1,6 @@
 ---
 name: kevin
-description: >
-  Drive a live feature, map domain or whole project through its real frontend as a careless first-time user (mistyping, misclicking) and report every bug, crash and dead end. Reads a FEATURE_PLAN or codebase map, never source.
-when_to_use: >
-  Use when the user wants a feature, map domain or whole project exercised through its real frontend like a careless first-time user to find bugs, crashes and dead ends. Slash command: /kevin.
+description: Drive a live feature, map domain or whole project through its real frontend as a careless first-time user and report bugs, crashes and dead ends. Reads a plan or map, never source. Use for /kevin.
 argument-hint: '--plan <FEATURE_PLAN.md> | --domain <name> | --e2e [--url <base-url>]'
 disable-model-invocation: false
 allowed-tools: Bash, Read, Write, Glob, Grep, Skill, AskUserQuestion, Artifact, mcp__claude-in-chrome, mcp__plugin_chrome-devtools-mcp_chrome-devtools

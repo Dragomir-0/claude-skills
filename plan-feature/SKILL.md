@@ -1,10 +1,7 @@
 ---
 name: plan-feature
 model: sonnet
-description: >
-  Turn an Azure DevOps ticket or written description into a three-tier implementation plan with File Impact Manifests, scored effort, milestones and hard pauses. Reads the architecture maps; writes only the plan file.
-when_to_use: >
-  Use when the user wants an implementation plan for a feature, ticket or Azure DevOps work item before any code is written. Slash command: /plan-feature.
+description: Turn an Azure DevOps ticket or description into a three-tier plan with File Impact Manifests, scored effort, milestones and pauses; writes only the plan. Use for /plan-feature.
 argument-hint: '[--ado <id> | "<description>"]'
 disable-model-invocation: false
 allowed-tools: Bash, Read, Write, Glob, Grep, AskUserQuestion, EnterPlanMode, ExitPlanMode, Skill

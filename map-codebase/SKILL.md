@@ -1,9 +1,6 @@
 ---
 name: map-codebase
-description: >
-  Build or refresh the architecture map of a repo or multi-repo workspace: before planning a feature, when no maps exist, or when a drift check reports stale cited paths.
-when_to_use: >
-  Use before planning a feature, when no architecture maps exist, or when a drift check reports stale cited paths. Slash command: /map-codebase.
+description: Build or refresh architecture maps of a repo or workspace: before planning, when none exist, or when a drift check reports stale paths. Use for /map-codebase.
 argument-hint: '[--update] [--verify]'
 disable-model-invocation: false
 allowed-tools: Bash, Read, Write, Edit, Glob, Grep, Artifact
@@ -32,7 +29,9 @@ straight through — and write the maps under **that** repo. `scan` and `update`
 stay cheap; `--full` lifts the caps when you genuinely need everything.
 
 Artifact paths, repo resolution, `<Name>` derivation, workspace rules, the read-only guardrail and
-cost discipline live in `~/.claude/skills/_shared/pipeline-contract.md`. Read it; do not restate it.
+cost discipline live in `~/.claude/skills/_shared/pipeline-contract.md`. Do not restate it. Do not read
+it whole: Grep `^#` for headings, then Read only those sections with offset/limit (skip "Telegraph before
+acting", "No subagents, anywhere" and "Frontmatter conventions").
 
 ## 0 — Model floor
 

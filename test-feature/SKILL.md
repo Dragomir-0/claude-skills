@@ -1,9 +1,6 @@
 ---
 name: test-feature
-description: >
-  Grade an implemented feature against its plan at a chosen rigour level (--optimism 1-5): real coverage at level 3+, test effectiveness, completeness, security, deployment, pipeline and efficiency. Writes only a test report.
-when_to_use: >
-  Use when a feature has been implemented and the user wants it graded against its plan, with real coverage and a go/no-go report. Slash command: /test-feature.
+description: Grade an implemented feature against its plan at --optimism 1-5 (coverage, completeness, security, deployment) and write a go/no-go report. Use for /test-feature.
 argument-hint: '--plan <FEATURE_PLAN_Name.md> --optimism <1-5>'
 disable-model-invocation: false
 allowed-tools: Bash, Read, Write, Glob, Grep, AskUserQuestion

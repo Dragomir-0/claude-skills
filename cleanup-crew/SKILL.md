@@ -1,9 +1,6 @@
 ---
 name: cleanup-crew
-description: >
-  Stash, branch off an up-to-date base, restore work, refresh docs, then a reviewed conventional commit and push ready for a PR. Also runs mid-feature after each approved /execute-plan milestone.
-when_to_use: >
-  Use when the user wants to commit and push their work cleanly: stash, branch off an up-to-date base, restore, refresh README and changelog, reviewed commit, push ready for a PR. Also invoked by /execute-plan after each approved milestone. Slash command: /cleanup-crew.
+description: Stash, branch off an up-to-date base, restore, refresh README/changelog, reviewed conventional commit and push ready for a PR. Also run by /execute-plan per milestone. Use for /cleanup-crew.
 disable-model-invocation: false
 allowed-tools: Bash(git *), Bash(node *), Read, Write, Edit, Glob, Grep, AskUserQuestion
 ---

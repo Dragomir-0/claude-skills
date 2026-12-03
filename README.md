@@ -82,7 +82,7 @@ copy instead:
 ```bash
 git clone https://github.com/Steelwool9925/claude-skills.git /tmp/claude-skills
 cp -r /tmp/claude-skills/{execute-plan,plan-feature,test-feature,map-codebase,cleanup-crew,kevin,haiku-split,roadmap-loop,pigeon} ~/.claude/skills/
-cp -r /tmp/claude-skills/{systematic-debugging,test-driven-development,executing-plans,writing-plans,finishing-a-development-branch} ~/.claude/skills/
+cp -r /tmp/claude-skills/{systematic-debugging,test-driven-development,finishing-a-development-branch} ~/.claude/skills/
 cp -r /tmp/claude-skills/ui-ux-pro-max ~/.claude/skills/   # optional — standalone, not pipeline
 cp -r /tmp/claude-skills/tooling ~/.claude/skills/
 mkdir -p ~/.claude/skills/_shared
@@ -108,8 +108,8 @@ should be listed (`ui-ux-pro-max` has no slash command; it loads on relevance). 
 ├── map-codebase/         SKILL.md + map.mjs + 3 test scripts
 ├── plan-feature/SKILL.md
 ├── test-feature/SKILL.md
-├── systematic-debugging/, test-driven-development/, executing-plans/,
-│   writing-plans/, finishing-a-development-branch/   extracted from superpowers (MIT)
+├── systematic-debugging/, test-driven-development/,
+│   finishing-a-development-branch/   extracted from superpowers (MIT)
 ├── tooling/              cli.mjs + lib/ + config/ — see tooling/README.md
 └── ui-ux-pro-max/        SKILL.md + data/ + scripts/ — standalone, not part of the pipeline
 ```
@@ -128,8 +128,6 @@ no-worktree policy (each carries the upstream MIT licence as `LICENSE-superpower
 |---|---|
 | `systematic-debugging` | `/test-feature` trace (Phase 1–3) |
 | `finishing-a-development-branch` | `/execute-plan` §7 |
-| `executing-plans` | inline, task-by-task plan execution (+ `scripts/` helpers) |
-| `writing-plans` | writing task-by-task plans from a spec |
 | `test-driven-development` | test-first implementation |
 
 `/execute-plan` isolates work on an in-place branch, never a worktree.
