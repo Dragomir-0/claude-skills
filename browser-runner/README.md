@@ -3,7 +3,8 @@
 Local Playwright runner for `/kevin` (and anything else that needs a browser). It holds one Chromium
 page open in a background process; each CLI call acts on that page, writes bulky output to numbered
 files, and prints a few `key: value` lines. This keeps snapshots, screenshots, console and network
-output out of Claude's context. The chrome-devtools MCP server stays as a fallback only.
+output out of Claude's context. Chrome MCPs (claude-in-chrome, chrome-devtools) are last resort
+only: see `kevin/SKILL.md` §1 for the two conditions.
 
 Local only: no Docker needed, because the runner has no database or other services. It binds to
 `127.0.0.1` and never talks to anything but the app you point it at.

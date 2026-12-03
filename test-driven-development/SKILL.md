@@ -219,6 +219,7 @@ When writing or changing any test, read [writing-good-tests.md](writing-good-tes
 - Name the production change that would make the test fail — before writing it
 - Assert on real behavior, never on mock behavior
 - Keep test-only code in test utilities, out of production classes
+- Browser/UI behaviour tests use Playwright in the repo's stack (Microsoft.Playwright for .NET, `@playwright/test` for JS/TS); Chrome MCPs are last resort only (`kevin/SKILL.md` §1)
 - Understand a dependency's side effects before mocking it
 
 ## Common Rationalizations

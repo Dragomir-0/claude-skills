@@ -139,7 +139,9 @@ If errors are found, fix them yourself and re-verify before moving on.
 
 The goal is the fewest tests that cover the most lines and branches of the code the milestone
 changed. A test earns its place by covering a line or branch nothing else covers, or by pinning a
-plan acceptance criterion. Apply this to every test you write or touch, in every task.
+plan acceptance criterion. Apply this to every test you write or touch, in every task. Browser/UI
+tests use Playwright in the repo's stack (Microsoft.Playwright for .NET, `@playwright/test` for
+JS/TS), extending an existing setup first; Chrome MCPs are last resort only (`kevin/SKILL.md` §1).
 
 **Before writing a test, in this order:**
 

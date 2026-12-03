@@ -19,7 +19,7 @@ else.
 
 1. **One brief per flow or criterion.** After §1 has the app up and the browser surface chosen,
    write each acceptance criterion (§3), map `## Flow:` (§3 `--domain`, §6.2), or confirmed §3c
-   regression check as one brief. Inline: the base URL, the runner command syntax (or the MCP tool names), the
+   regression check as one brief. Inline: the base URL, the runner command syntax (or, only on a user-approved last-resort surface, its MCP tool names), the
    steps in order, the mistake to try at each step (§2's list, varied across briefs), every
    legitimate route to try (§2b), the safe test data to use, and where to save output. A §3c
    brief is correct-usage only. The full start-to-finish continuous run (§3) is its own brief.

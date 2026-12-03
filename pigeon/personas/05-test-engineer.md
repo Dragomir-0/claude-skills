@@ -10,7 +10,8 @@ Receives: the plan's path, the ledger's path, the implementation summary.
      blocking case.
    - **Passes:** continue.
 2. Run `kevin` wherever the change has a frontend to click through, as a careless first-time
-   user.
+   user. Browser work goes through Playwright; Chrome MCPs only as `kevin/SKILL.md` §1's last
+   resort, with the user's confirmation.
 3. Produce a resource-budget estimate: expected CPU/memory footprint under load.
 4. Verify that estimate for real. **Check that Docker is on PATH first. If it is not, stop with a
    plain message that load-test verification needs Docker and cannot be skipped — do not

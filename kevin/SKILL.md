@@ -130,19 +130,28 @@ the first that is actually available:
 
 1. **Local Playwright runner (default)** — `node ~/.claude/skills/browser-runner/runner.mjs <cmd>`
    (command table in `browser-runner/README.md`). Available when `~/.claude/skills/browser-runner/
-   node_modules` exists; if the folder exists without it, ask the user to run `cd browser-runner &&
-   npm i`, then continue. Run every call from the repo root so output lands in `.claude/browser/`.
+   node_modules` exists. If it is missing, install it yourself, no need to ask: `cd
+   ~/.claude/skills/browser-runner && npm i` (postinstall downloads Chromium; if Chromium is still
+   missing, `npx playwright install chromium`), then continue. Run every call from the repo root so
+   output lands in `.claude/browser/`.
    Flow: `start` → `open <baseUrl>` → act → `stop` at the end of the run (`start --headed` only if
    the user wants to watch). It prints 1-4 lines per call and writes snapshots, screenshots, text,
    console and network output to numbered files, so none of that bulk enters context. Selectors are
    Playwright selectors (`text=Save`, `role=button[name="Save"]`, CSS); a snapshot is an
    accessibility-tree YAML file with no element ids, so act by text, role or selector.
-2. **Claude in Chrome** (fallback) — the `claude-in-chrome` skill plus `mcp__claude-in-chrome__*`
+**Chrome control is a last resort, never a peer.** Use the two surfaces below only when (a) the
+Playwright runner was installed and tried (`start`, `open`) and still fails, or (b) the target needs
+the user's real logged-in Chrome session (SSO, an extension) that Playwright cannot reach. Either
+way, state which condition applies and get the user's confirmation (`AskUserQuestion`) before the
+first call. Never use them just because they are already connected.
+
+2. **Claude in Chrome** (last resort) — the `claude-in-chrome` skill plus `mcp__claude-in-chrome__*`
    tools. Invoke the skill before touching any of its tools; it gates on site permissions that must
    be set up first.
-3. **Chrome DevTools MCP** (fallback) — the `chrome-devtools-mcp:chrome-devtools` skill plus
+3. **Chrome DevTools MCP** (last resort) — the `chrome-devtools-mcp:chrome-devtools` skill plus
    `mcp__*chrome-devtools__*` tools (`navigate_page`, `click`, `fill`, `take_snapshot`,
-   `take_screenshot`). Invoke that skill first for the same reason.
+   `take_screenshot`). Invoke that skill first for the same reason. Its snapshots come back inline,
+   so it costs far more context than the runner.
 
 **None available → stop and say so.** Name which surfaces you looked for (the runner first) and ask
 the user to enable one. Do not fall back to `curl`, to reading source, or to reasoning about what the

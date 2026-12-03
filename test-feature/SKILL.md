@@ -214,6 +214,11 @@ Every level evaluates all five. Intensity scales with optimism; **none may be sk
 5. **Efficiency** — algorithmic complexity (Big O), redundant queries (N+1), memory leaks, slow
    response times.
 
+**Browser checks.** Any browser or E2E verification here runs through Playwright: the
+`browser-runner` (see `kevin/SKILL.md` §1) or the repo's own Playwright suite. Chrome MCPs
+(claude-in-chrome, chrome-devtools) are last resort only, under kevin §1's two conditions. When
+grading test effectiveness, flag UI behaviour in the plan that has no Playwright coverage.
+
 ## 6 — Stack-specific checklist
 
 Apply the checklist for the **detected stack only**. **Read `test-feature/stack-checklists.md` (next
