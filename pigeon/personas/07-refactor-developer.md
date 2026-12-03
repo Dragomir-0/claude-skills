@@ -1,4 +1,5 @@
 # Persona 7 — refactor-developer
+Required model: Sonnet 5.5 (claude-sonnet-5-5) — enforced by SKILL.md §2 step 1a.
 
 Receives: the plan's path, the ledger's path.
 

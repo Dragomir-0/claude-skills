@@ -20,9 +20,26 @@ hard-pauses for me at the decisions that are mine to make. One further skill,
 | **`/execute-plan`** | Executes an approved plan milestone by milestone: decomposes into atomic tasks, scores each one, implements and verifies every task itself in the current session under a hard token ceiling, re-checks regressions, and stops at each milestone for me to test. `--roadmap` loops build/test-feature/kevin across every active roadmap item. | source + a ledger |
 | **`/test-feature`** | Grades the implemented feature against its plan at a chosen rigour (`--optimism 1-5`), measuring real coverage at level 3+, tracing the feature end to end with systematic debugging, and checking completeness, security, deployment, pipeline and efficiency. Never spawns subagents — the whole run stays in one evidence trail. Never touches source. | a test report |
 | **`/kevin`** | Plays a careless first-time user through the live frontend — a feature, a whole map domain, or the entire project — deliberately mistyping and misclicking, and reports every bug, crash and confusing moment. Reads the plan/map, never source. | a bug report (+ onboarding doc) |
-| **`/cleanup-crew`** | Stashes, branches off an up-to-date base, restores the work, refreshes docs, and drives a reviewed conventional commit and push ready for a PR. | a branch + commit |
+| **`/cleanup-crew`** | Stashes, branches off an up-to-date base, restores the work, refreshes docs, and drives a reviewed conventional commit and push ready for a PR. Runs in the calling session's own model (no `model:` override). Its handoff step reads the handoff location from your `CLAUDE.md` (falling back to `~/.claude/handoff/`) and marks a consumed handoff by overwriting it in place, not deleting it. | a branch + commit |
 | **`/roadmap-loop`** | Runs the next `Active` row of `.claude/roadmap.md` end to end: its ticket link, `/execute-plan`, a `/test-feature` + `/kevin` + corrections loop until "ship" with no Critical, `/cleanup-crew`, one PR per repo, then stops at green PRs. It works on GitHub or Azure DevOps (chosen per repo from `origin`), never creates a ticket unless given `--issues`, and never merges by default; with `--merge` it also merges on green CI (in the plan's deployment order), pulls `main`, and repeats until the roadmap phase has no Active rows. Standing authorization is scoped to the repos the running plan names (read from the project, never hard-coded). Never spawns subagents. | issues, PRs, merges, a ledger |
+| **`/pigeon`** | Runs one feature end to end through ten fixed personas in a single session, chained by handoff documents each persona writes. Several personas call the pipeline skills above as their substantive step; it hard-pauses at the cost/timeline checkpoint, any backward hop and security findings. `--resume` continues a run. | handoff documents |
 | **`/haiku-split`** | Splits any skill's steps into Haiku-sized tasks and runs them as a chained, context-capped Haiku Workflow with handoff files. Launches only after you confirm each run; judgment and approval steps stay with the main session. | a run folder (task spec + workflow script + notes) |
+
+### Skill frontmatter
+
+Every `SKILL.md` opens with YAML frontmatter:
+
+- `name` — the slash-command name.
+- `description` — what the skill does.
+- `when_to_use` — the triggers that should load it.
+- `argument-hint` — the arguments shown after the command.
+- `allowed-tools` — tools the skill may use without a prompt.
+- `disable-model-invocation: true` — on slash-only skills, so the model never fires them unprompted.
+
+`description` + `when_to_use` together must stay under 1,536 characters, or the listing truncates
+them. Long procedures live in reference files beside `SKILL.md` (`haiku.md`, `e2e.md`,
+`publishing.md`, `stack-checklists.md`, …) that the skill reads on demand; they are copied with
+their skill directory.
 
 `_shared/pipeline-contract.md` holds the artifact paths, repo resolution, `<Name>` derivation, cost
 discipline and the no-subagent policy that these skills read, and
@@ -93,12 +110,13 @@ copy instead:
 
 ```bash
 git clone https://github.com/Steelwool9925/claude-skills.git /tmp/claude-skills
-cp -r /tmp/claude-skills/{execute-plan,plan-feature,test-feature,map-codebase,cleanup-crew,kevin,haiku-split,pigeon} ~/.claude/skills/
+cp -r /tmp/claude-skills/{execute-plan,plan-feature,test-feature,map-codebase,cleanup-crew,kevin,haiku-split,roadmap-loop,pigeon} ~/.claude/skills/
+cp -r /tmp/claude-skills/{systematic-debugging,test-driven-development,finishing-a-development-branch} ~/.claude/skills/
 cp -r /tmp/claude-skills/ui-ux-pro-max ~/.claude/skills/   # optional — standalone, not pipeline
 cp -r /tmp/claude-skills/claude-monitor ~/.claude/skills/   # optional — Windows add-on, not a skill (see claude-monitor/README.md)
 cp -r /tmp/claude-skills/tooling ~/.claude/skills/
 mkdir -p ~/.claude/skills/_shared
-cp /tmp/claude-skills/_shared/{pipeline-contract.md,complexity-scoring.md} ~/.claude/skills/_shared/
+cp /tmp/claude-skills/_shared/{pipeline-contract.md,complexity-scoring.md,context-barrier-rules.md} ~/.claude/skills/_shared/
 ```
 
 `tooling/` isn't optional: every skill's model-gate lookups, and every step of `cleanup-crew`,
@@ -113,12 +131,15 @@ should be listed (`ui-ux-pro-max` has no slash command; it loads on relevance). 
 ~/.claude/skills/
 ├── _shared/pipeline-contract.md
 ├── _shared/complexity-scoring.md
+├── _shared/context-barrier-rules.md   chained, context-capped segment rules (/haiku-split)
 ├── cleanup-crew/SKILL.md
 ├── execute-plan/SKILL.md
 ├── kevin/SKILL.md
 ├── map-codebase/         SKILL.md + map.mjs + 3 test scripts
 ├── plan-feature/SKILL.md
 ├── test-feature/SKILL.md
+├── systematic-debugging/, test-driven-development/,
+│   finishing-a-development-branch/   extracted from superpowers (MIT)
 ├── tooling/              cli.mjs + lib/ + config/ — see tooling/README.md
 └── ui-ux-pro-max/        SKILL.md + data/ + scripts/ — standalone, not part of the pipeline
 ```
@@ -127,19 +148,19 @@ should be listed (`ui-ux-pro-max` has no slash command; it loads on relevance). 
 
 ## Dependencies
 
-### Required — the `superpowers` plugin
+### Bundled — skills extracted from `superpowers`
 
-`/execute-plan` hands off to `superpowers:using-git-worktrees` for workspace isolation and
-`superpowers:finishing-a-development-branch` when the work is done. Without the plugin,
-`/execute-plan` loses its isolation step.
+The `superpowers` plugin is **no longer required**. The five of its skills the pipeline uses live
+in this repo under the same names, without the `superpowers:` prefix, adapted to the no-subagent,
+no-worktree policy (each carries the upstream MIT licence as `LICENSE-superpowers.txt`):
 
-Install it from inside Claude Code:
+| Skill | Used by |
+|---|---|
+| `systematic-debugging` | `/test-feature` trace (Phase 1–3) |
+| `finishing-a-development-branch` | `/execute-plan` §7 |
+| `test-driven-development` | test-first implementation |
 
-```
-/plugin
-```
-
-Add the `anthropics/claude-plugins-official` marketplace, then install **superpowers**.
+`/execute-plan` isolates work on an in-place branch, never a worktree.
 
 ### Required — Node
 
@@ -201,7 +222,7 @@ Skills are re-read at session start, so a `git pull` takes effect on the next Cl
 
 ## What is deliberately *not* here
 
-- **Plugin skills** (`superpowers`, `skill-creator`, `frontend-design`, `dataviz`, …) — these
+- **Plugin skills** (`skill-creator`, `frontend-design`, `dataviz`, …) — these
   live in `~/.claude/plugins/cache/` and are reinstalled from the marketplace, not copied. Their
   install records store absolute paths that would be wrong on another machine.
 - **`~/.claude/CLAUDE.md`** — global instructions (file-access rules, response format). Separate

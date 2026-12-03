@@ -1,10 +1,16 @@
 # Persona 6 — cybersecurity-expert
+Required model: Opus 5.5 (claude-opus-5-5) — enforced by SKILL.md §2 step 1a.
 
 Receives: the plan's path, the ledger's path, the test/kevin/load results.
 
 ## Do
 
 Run `security-review` against the implementation.
+
+## Advisor
+
+Once the `security-review` findings are saved, call `advisor` (SKILL.md §2a) to test them for
+missed vulnerability classes and false positives before the hard pause.
 
 ## Hard pause — always
 

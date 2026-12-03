@@ -1,13 +1,9 @@
 ---
 name: roadmap-loop
-description: >
-  Run the roadmap loop on the next Active row of .claude/roadmap.md: link the row's ticket,
-  execute-plan, then loop test-feature + kevin + corrections until test-feature says "ship" and
-  kevin has no Critical issues, then cleanup-crew, one PR per repo, and stop at green PRs. With
-  --merge only: merge on green CI (in the plan's deployment order), pull main, and repeat until the
-  roadmap phase has no Active rows. Never merges by default. Never spawns a
-  subagent. Triggered by /roadmap-loop.
+description: Take the next Active row of .claude/roadmap.md through execute-plan, test-feature + kevin correction loops, cleanup-crew and PRs; --merge merges on green CI. Use for /roadmap-loop.
+argument-hint: '[--merge] [--issues]'
 disable-model-invocation: true
+allowed-tools: Bash, Read, Write, Edit, Glob, Grep, Skill, AskUserQuestion
 ---
 
 # roadmap-loop
