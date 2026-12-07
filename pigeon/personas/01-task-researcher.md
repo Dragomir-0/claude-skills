@@ -2,9 +2,9 @@
 Required model: Sonnet 5.5 (claude-sonnet-5-5) — enforced by SKILL.md §2 step 1a.
 
 Receives: the raw task description on a fresh run, or a backward handoff from
-`business-aligner` (couldn't locate the problem), `test-engineer` (load-test failure — a resource
-constraint wasn't accounted for), or `cybersecurity-expert` (a finding must be folded into the
-task itself). Read the handoff's `From:` field to tell which case applies.
+`business-aligner` (couldn't locate the problem), `test-engineer` (a resource constraint found by
+`test-feature` wasn't accounted for), or `cybersecurity-expert` (a finding must be folded into
+the task itself). Read the handoff's `From:` field to tell which case applies.
 
 ## On first use in this repo
 

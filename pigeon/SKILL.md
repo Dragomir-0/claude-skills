@@ -1,6 +1,6 @@
 ---
 name: pigeon
-description: Run one feature end-to-end through ten chained personas in one session (handoff docs; hard pauses at cost checkpoint, backward hops, security findings); --resume supported. Triggered by /pigeon.
+description: Run one feature end-to-end through eleven chained personas in one session (handoff docs; hard pauses at cost checkpoint, backward hops, security findings); --resume supported. Triggered by /pigeon.
 argument-hint: '"<task description>" [--name <Name>] | --resume <Name>'
 disable-model-invocation: false
 allowed-tools: Bash, Read, Write, Edit, Glob, Grep, Skill, AskUserQuestion
@@ -45,16 +45,21 @@ Usage:
 | 2 | `business-aligner` | `personas/02-business-aligner.md` | Sonnet 5.5 (`claude-sonnet-5-5`); Opus 5.5 (`claude-opus-5-5`) when `plan-feature` scores the feature 8–10 | locates it, runs `plan-feature`, cost/timeline checkpoint |
 | 3 | `ui-designer` | `personas/03-ui-designer.md` | Sonnet 5.5 (`claude-sonnet-5-5`) | designs new UI — conditional, skipped when no frontend surface |
 | 4 | `software-developer` | `personas/04-software-developer.md` | Sonnet 5.5 (`claude-sonnet-5-5`) | runs `execute-plan` |
-| 5 | `test-engineer` | `personas/05-test-engineer.md` | Sonnet 5.5 (`claude-sonnet-5-5`) | runs `test-feature`, `kevin`, Docker load-test verification |
-| 6 | `cybersecurity-expert` | `personas/06-cybersecurity-expert.md` | Opus 5.5 (`claude-opus-5-5`) | runs `security-review` |
-| 7 | `refactor-developer` | `personas/07-refactor-developer.md` | Sonnet 5.5 (`claude-sonnet-5-5`) | runs `simplify` |
-| 8 | `infrastructure-specialist` | `personas/08-infrastructure-specialist.md` | Sonnet 5.5 (`claude-sonnet-5-5`) | lists CI/CD requirements, never executes them |
-| 9 | `release-notes-writer` | `personas/09-release-notes-writer.md` | Sonnet 5.5 (`claude-sonnet-5-5`) | client-facing summary |
-| 10 | `ship` | `personas/10-ship.md` | Sonnet 5.5 (`claude-sonnet-5-5`) | runs `cleanup-crew`; terminal |
+| 5 | `refactor-developer` | `personas/05-refactor-developer.md` | Sonnet 5.5 (`claude-sonnet-5-5`) | runs `simplify` right after the build |
+| 6 | `ux-reviewer` | `personas/06-ux-reviewer.md` | Sonnet 5.5 (`claude-sonnet-5-5`) | judges how the running app looks for its type, via `ui-ux-pro-max` — conditional, skips itself when no UI touched |
+| 7 | `test-engineer` | `personas/07-test-engineer.md` | Sonnet 5.5 (`claude-sonnet-5-5`) | confirms `pr-checks` CI is green, runs `test-feature`, `kevin` |
+| 8 | `cybersecurity-expert` | `personas/08-cybersecurity-expert.md` | Opus 5.5 (`claude-opus-5-5`) | runs `security-review`, folds in CI security results |
+| 9 | `infrastructure-specialist` | `personas/09-infrastructure-specialist.md` | Sonnet 5.5 (`claude-sonnet-5-5`) | lists what CI cannot check (secrets, deploy, services), never executes |
+| 10 | `release-notes-writer` | `personas/10-release-notes-writer.md` | Sonnet 5.5 (`claude-sonnet-5-5`) | client-facing summary |
+| 11 | `ship` | `personas/11-ship.md` | Sonnet 5.5 (`claude-sonnet-5-5`) | runs `cleanup-crew`; terminal |
+
+Deterministic checks (tests and coverage gate, headless harness, vulnerable packages, secret scan,
+security analyzers, workflow lint, export build) live in the repo's `.github/workflows/pr-checks.yml`,
+not in the personas. Personas 7-9 read `gh pr checks` and keep only the judgment calls.
 
 The required model is also written as a `Required model:` line at the top of each persona file;
 the two must agree (this table is the source of truth if they ever drift). It is a **minimum**
-(Haiku < Sonnet < Opus). Only Opus personas (6) justify a switch; every model change busts the
+(Haiku < Sonnet < Opus). Only Opus personas (8) justify a switch; every model change busts the
 prompt cache, so personas are sized to avoid switching. Persona 2 defers its Opus escalation to
 `plan-feature`'s own complexity gate (score 8–10), which asks the user to `/model` itself.
 
@@ -121,12 +126,17 @@ If the advice contradicts evidence already gathered, make one more call to recon
 switching. At most 3 calls per persona per hop. Give its advice serious weight; adapt only on
 evidence that contradicts it.
 
-## 3 — Conditional skip: `ui-designer`
+## 3 — Conditional skips: `ui-designer` and `ux-reviewer`
 
-The skip decision is `business-aligner`'s own (persona 2's file), not a second check here: it
-reads the plan's File Impact Manifest (from the `plan-feature` run it just did) and routes `Next:`
-straight to `software-developer` when no touched file matches a recognizable UI path/extension,
-noting the skip in its `Reason:` line. `pigeon` adds no separate detection logic.
+`ui-designer`: the skip decision is `business-aligner`'s own (persona 2's file), not a second check
+here: it reads the plan's File Impact Manifest (from the `plan-feature` run it just did) and routes
+`Next:` straight to `software-developer` when no touched file matches a recognizable UI
+path/extension, noting the skip in its `Reason:` line.
+
+`ux-reviewer`: the skip decision is its own (persona 6's file), by the same manifest rule — when no
+UI path is touched it writes a short handoff routing to `test-engineer` with the skip in `Reason:`.
+
+`pigeon` adds no separate detection logic for either.
 
 ## 4 — `--resume`
 
@@ -152,5 +162,5 @@ folder, keeping only `RUN_LOG.md`.
 - Never switch, claim to switch, or pretend to have switched models — only the user can run
   `/model`.
 - Handoff numbering is call order, never persona order; a file is never overwritten.
-- The test engineer's Docker requirement (persona 5) is enforced in that persona's own file, not
-  here — this skill does not pre-check for Docker.
+- Anything a script can check belongs in `pr-checks.yml`, not in a persona. A persona that finds CI
+  red treats it as a finding, it does not re-run the check itself.
