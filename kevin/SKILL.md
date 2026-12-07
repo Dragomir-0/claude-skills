@@ -472,3 +472,7 @@ cross-domain work stay with you, and you verify every Haiku result.
 
 If the Correction Plan is non-empty, `/execute-plan` consumes it — from any mode, including
 `--domain` and `--e2e`. Name it; do not invoke it.
+
+## Task handoff
+
+After every task follow `~/.claude/skills/_shared/pipeline-contract.md` -> "Task handoff and context hygiene": write the optimised handoff, say `run /clear`, remind about auto-compact until confirmed, and keep planned tasks small and outlined.

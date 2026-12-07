@@ -263,6 +263,43 @@ and a failed piece is fixed by the main session, never escalated. Plain `/execut
 
 ---
 
+## Task handoff and context hygiene
+
+Applies to **every** skill, pipeline or not. A *task* is the smallest unit a skill completes: one
+plan task, one correction, one report, or the whole run for a single-shot skill. A pause a skill
+already makes for the user (milestone test pause, hard checkpoint) is also a task boundary.
+
+1. **Write the handoff after every task.** Follow the global "Handoffs" rules in
+   `~/.claude/CLAUDE.md`: file in the project's `.claude/handoff/`, overwrite in place, append a row
+   to `LEDGER.md` (time from `date`). Skills that already write per-task or per-hop handoffs
+   (`execute-plan`, `pigeon`) keep their format and add the rules below.
+2. **Optimise the handoff, don't just write it.** Telegraph style, target about 40 lines (~1.5k tokens):
+   - Goal in one line; done so far (paths, commit/PR ids, not diffs); the next task and its exact
+     first action; decisions and constraints not derivable from the repo or plan; open problems;
+     commands, ports and env needed to resume.
+   - Point at files as `path:line` and say what to read first. Never paste file contents, tool
+     output, logs, or reasoning already in the plan. Drop anything the next session can re-derive
+     with one cheap read.
+   - Rewrite so the file is current, not a log: remove stale or superseded statements (history
+     lives in `LEDGER.md`).
+3. **Then stop and say `run /clear`.** End the turn with exactly that line once the handoff is
+   written, and start no further work in the same context. The next session begins by reading only
+   that handoff. If the user waives the clear, continue without it; the waiver covers that one task.
+4. **Auto-compact must be on; remind until confirmed.** It is a Claude Code setting (`/config`) and
+   `settings.json` is off-limits, so never read or write it. At the start of each run, if
+   `~/.claude/skills/_shared/autocompact-confirmed` does not exist, print this once:
+   "Auto-compact isn't confirmed on. Turn it on in /config, then create
+   `~/.claude/skills/_shared/autocompact-confirmed` to stop this reminder." Do nothing else about it.
+5. **Plan small.** Whenever a skill plans or breaks work down (feature plans, milestones, roadmap
+   items, brainstorm outputs, test plans), make every task as small and simple as possible: one
+   outcome, one verifiable check, split rather than combine. Outline each task at planning time
+   (goal, files touched, how it is verified) so it fits one short context between clears.
+
+Cost: a `/clear` is about one cold start (median ~61k fixed context, mostly cached) plus ~1-2k
+output for the handoff. Chosen as worth it for every task (user decision, 2026-12-07).
+
+---
+
 ## Frontmatter conventions
 
 Every skill's `SKILL.md` frontmatter uses these fields:

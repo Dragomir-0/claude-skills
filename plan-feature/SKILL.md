@@ -369,3 +369,7 @@ row; classification, scoring, design, every question, `ExitPlanMode` and the pla
 ## Next step
 
 `/execute-plan` implements the selected tier. Name it; do not invoke it.
+
+## Task handoff
+
+After every task follow `~/.claude/skills/_shared/pipeline-contract.md` -> "Task handoff and context hygiene": write the optimised handoff, say `run /clear`, remind about auto-compact until confirmed, and keep planned tasks small and outlined.

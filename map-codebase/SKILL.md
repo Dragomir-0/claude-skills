@@ -278,3 +278,7 @@ with you, and you check every draft against source.
 ## Next step
 
 Once the maps exist, `/plan-feature` reads them to design a change. Name it; do not invoke it.
+
+## Task handoff
+
+After every task follow `~/.claude/skills/_shared/pipeline-contract.md` -> "Task handoff and context hygiene": write the optimised handoff, say `run /clear`, remind about auto-compact until confirmed, and keep planned tasks small and outlined.

@@ -331,3 +331,7 @@ Otherwise → not TDD
 ```
 
 No exceptions without your human partner's permission.
+
+## Task handoff
+
+After every task follow `~/.claude/skills/_shared/pipeline-contract.md` -> "Task handoff and context hygiene": write the optimised handoff, say `run /clear`, remind about auto-compact until confirmed, and keep planned tasks small and outlined.

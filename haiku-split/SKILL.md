@@ -208,3 +208,7 @@ carving, `index.md`, ledger, `verify`, and all publishing, and checks every draf
 effects against source; `--verify` never delegates). A failed piece is fixed by the main session,
 never escalated. Plain `/execute-plan`, `/plan-feature`, `/kevin` and `/map-codebase`,
 `test-feature` and `code-review` stay no-subagent.
+
+## Task handoff
+
+After every task follow `~/.claude/skills/_shared/pipeline-contract.md` -> "Task handoff and context hygiene": write the optimised handoff, say `run /clear`, remind about auto-compact until confirmed, and keep planned tasks small and outlined.

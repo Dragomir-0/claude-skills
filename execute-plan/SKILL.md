@@ -380,3 +380,7 @@ writes code for micro-tasks; everything else, including tests, verification, the
 Single-plan mode: `/test-feature --plan <path> --optimism <1-5>` grades the result. Name it; do
 not invoke it. Roadmap mode (§8) already invokes `test-feature` and `kevin` itself as part of the
 convergence loop — nothing further to name once a run finishes.
+
+## Task handoff
+
+After every task follow `~/.claude/skills/_shared/pipeline-contract.md` -> "Task handoff and context hygiene": write the optimised handoff, say `run /clear`, remind about auto-compact until confirmed, and keep planned tasks small and outlined.

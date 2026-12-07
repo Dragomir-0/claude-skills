@@ -301,3 +301,7 @@ For a cross-repo feature the report goes to `<container>/.claude/reports/TEST_RE
 If the Correction Plan is non-empty, `/execute-plan` consumes it. If it is empty and the verdict
 is ship, `/cleanup-crew` prepares the pull request (`/execute-plan` already ran it per approved
 milestone; this is the final pass). Name the relevant one; do not invoke it.
+
+## Task handoff
+
+After every task follow `~/.claude/skills/_shared/pipeline-contract.md` -> "Task handoff and context hygiene": write the optimised handoff, say `run /clear`, remind about auto-compact until confirmed, and keep planned tasks small and outlined.

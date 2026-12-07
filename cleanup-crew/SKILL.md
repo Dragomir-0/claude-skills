@@ -346,3 +346,7 @@ consumed.
 ## End of the pipeline
 
 This is the last stage. The branch is pushed; open the pull request from here.
+
+## Task handoff
+
+After every task follow `~/.claude/skills/_shared/pipeline-contract.md` -> "Task handoff and context hygiene": write the optimised handoff, say `run /clear`, remind about auto-compact until confirmed, and keep planned tasks small and outlined.

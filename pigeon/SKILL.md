@@ -164,3 +164,7 @@ folder, keeping only `RUN_LOG.md`.
 - Handoff numbering is call order, never persona order; a file is never overwritten.
 - Anything a script can check belongs in `pr-checks.yml`, not in a persona. A persona that finds CI
   red treats it as a finding, it does not re-run the check itself.
+
+## Task handoff
+
+After every task follow `~/.claude/skills/_shared/pipeline-contract.md` -> "Task handoff and context hygiene": write the optimised handoff, say `run /clear`, remind about auto-compact until confirmed, and keep planned tasks small and outlined.
