@@ -44,6 +44,7 @@ never add it to `.gitignore` and a repo's own `.gitignore` should not either.
 | Root architecture map | `.claude/maps/ARCHITECTURE_MAP.md` | map-codebase | plan-feature, test-feature |
 | Domain maps | `.claude/maps/<domain>.md` | map-codebase | plan-feature, execute-plan |
 | Map index + search hints | `.claude/maps/index.md` | map-codebase | all |
+| Domain interaction graph | `.claude/maps/links.json` | map-codebase (`map.mjs links --write`) | map-codebase `verify`, plan-feature, execute-plan |
 | Feature plan | `.claude/plans/FEATURE_PLAN_<Name>.md` | plan-feature | execute-plan, test-feature |
 | Roadmap register | `.claude/roadmap.md` | plan-feature, execute-plan | plan-feature, execute-plan |
 | Execution ledger | `.claude/plans/<Name>.ledger.md` | execute-plan | execute-plan (resume), test-feature |

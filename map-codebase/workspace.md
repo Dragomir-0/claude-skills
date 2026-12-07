@@ -17,7 +17,10 @@ node ~/.claude/skills/map-codebase/map.mjs verify --workspace
 ## Procedure
 
 1. Run `workspace` for the repo inventory.
-2. Map **each repo** exactly as a single repo, writing into that repo's own `.claude/maps/`.
+2. Map **each repo** exactly as a single repo, writing into that repo's own `.claude/maps/`,
+   including its `links` pass. `links` covers seams **inside** a repo; `edges` covers seams
+   **between** repos. A domain map's `## Interactions` may name another repo's domain as
+   `- calls <repo>/<domain> via ... (http)`; `verify` only checks in-repo lines.
 3. Run `edges`, confirm the candidates, and write `<container>/.claude/maps/WORKSPACE_MAP.md`.
 4. Run `verify --workspace` to close out.
 
