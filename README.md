@@ -22,7 +22,7 @@ hard-pauses for me at the decisions that are mine to make. One further skill,
 | **`/kevin`** | Plays a careless first-time user through the live frontend — a feature, a whole map domain, or the entire project — deliberately mistyping and misclicking, and reports every bug, crash and confusing moment. Reads the plan/map, never source. | a bug report (+ onboarding doc) |
 | **`/cleanup-crew`** | Stashes, branches off an up-to-date base, restores the work, refreshes docs, and drives a reviewed conventional commit and push ready for a PR. Runs in the calling session's own model (no `model:` override). Its handoff step reads the handoff location from your `CLAUDE.md` (falling back to `~/.claude/handoff/`) and marks a consumed handoff by overwriting it in place, not deleting it. | a branch + commit |
 | **`/roadmap-loop`** | Runs the next `Active` row of `.claude/roadmap.md` end to end: its ticket link, `/execute-plan`, a `/test-feature` + `/kevin` + corrections loop until "ship" with no Critical, `/cleanup-crew`, one PR per repo, then stops at green PRs. It works on GitHub or Azure DevOps (chosen per repo from `origin`), never creates a ticket unless given `--issues`, and never merges by default; with `--merge` it also merges on green CI (in the plan's deployment order), pulls `main`, and repeats until the roadmap phase has no Active rows. Standing authorization is scoped to the repos the running plan names (read from the project, never hard-coded). Never spawns subagents. | issues, PRs, merges, a ledger |
-| **`/pigeon`** | Runs one feature end to end through ten fixed personas in a single session, chained by handoff documents each persona writes. Several personas call the pipeline skills above as their substantive step; it hard-pauses at the cost/timeline checkpoint, any backward hop and security findings. `--resume` continues a run. | handoff documents |
+| **`/pigeon`** | Runs one feature end to end through eleven fixed personas in a single session, chained by handoff documents each persona writes. Several personas call the pipeline skills above as their substantive step; it hard-pauses at the cost/timeline checkpoint, any backward hop and security findings. `--resume` continues a run. | handoff documents |
 | **`/haiku-split`** | Splits any skill's steps into Haiku-sized tasks and runs them as a chained, context-capped Haiku Workflow with handoff files. Launches only after you confirm each run; judgment and approval steps stay with the main session. | a run folder (task spec + workflow script + notes) |
 
 ### Skill frontmatter
@@ -83,7 +83,7 @@ It has no `SKILL.md`, so Claude Code never loads it, and it shares nothing with 
 ## Also here — `pigeon`
 
 Not one of "the six" in `_shared/pipeline-contract.md` — `pigeon` sits *above* the pipeline.
-`/pigeon "<task description>"` runs one feature end-to-end through ten fixed personas in a
+`/pigeon "<task description>"` runs one feature end-to-end through eleven fixed personas in a
 single continuous session, chaining them via handoff documents each persona writes naming the
 next persona to pick it up. Several personas call straight into the six-skill pipeline
 (`plan-feature`, `execute-plan`, `test-feature`, `kevin`) plus `security-review`, `simplify` and
@@ -91,8 +91,11 @@ next persona to pick it up. Several personas call straight into the six-skill pi
 business aligner's cost/timeline checkpoint, any backward hop, and the cybersecurity expert's
 findings. `/pigeon --resume <Name>` continues a paused or interrupted run.
 
-Needs Docker on `PATH` for the test engineer persona's load-test verification — see Dependencies
-below.
+Deterministic checks (tests and coverage gate, headless harness, dependency and secret scans,
+security analyzers, workflow lint, export build) are expected to live in the target repo's
+`.github/workflows/pr-checks.yml`; the test, security and infrastructure personas read
+`gh pr checks` and keep only the judgment calls. The conditional `ux-reviewer` persona judges the
+running UI against its app type via `ui-ux-pro-max`, and skips itself when no UI was touched.
 
 ---
 
@@ -183,12 +186,10 @@ never a standing "work autonomously" instruction. See `_shared/pipeline-contract
 (`chrome-devtools-mcp:chrome-devtools` + `mcp__*chrome-devtools__*`), and stops if neither is
 available. It never substitutes reading source or `curl` for actually driving the app.
 
-### Required — Docker, for `/pigeon`
+### Optional — `gh` and a `pr-checks` workflow, for `/pigeon`
 
-The test-engineer persona (step 5 of `/pigeon`) verifies its resource-budget estimate for real
-by running load tests inside Docker, resource-limited to that estimate, on a small-Linux base
-image. If Docker isn't on `PATH`, that persona stops with a plain message rather than skipping
-the real check.
+The test, security and infrastructure personas read CI results with `gh pr checks`. Without `gh`
+or a PR/run to read, they say so and continue rather than re-running the checks themselves.
 
 ### Optional — `ado-status`
 

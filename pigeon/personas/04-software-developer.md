@@ -10,8 +10,8 @@ every task yourself, writing tests, confirming the code compiles. Keep the diff 
 task allows while staying clearly readable — proper naming, no unrelated refactoring.
 `execute-plan`'s own per-milestone pauses apply unchanged and are not duplicated here.
 
-On a backward hop from `test-engineer` carrying fix instructions, address them before writing
-this handoff.
+On a backward hop from `ux-reviewer` or `test-engineer` carrying fix instructions, address them
+before writing this handoff.
 
 ## Advisor
 
@@ -27,6 +27,6 @@ summary — what changed, test coverage added, any deviations from the plan and 
 
 ## Next
 
-Persona: test-engineer
-Reason: implementation and its own tests are complete (or: blocking issues fixed, ready to
-re-grade).
+Persona: refactor-developer
+Reason: implementation and its own tests are complete (or: fixes applied, ready for another
+cleanup pass before re-review).
