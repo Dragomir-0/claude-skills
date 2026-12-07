@@ -13,7 +13,10 @@ domain maps and digests of long project docs go to Haiku (`claude-haiku-4-5-2025
 **What stays with you, unchanged:** §0 model floor, Preflight (`scan`, the search-hints ledger,
 `gitignore --write`), deciding which docs are authoritative, carving domains, `index.md`,
 `ARCHITECTURE_MAP.md`, `## Build & test commands` (including asking the user on `stackHint`), the
-search-hints ledger, every `verify` run and its guardrail check, and all of `## Publishing`.
+search-hints ledger, every `verify` run and its guardrail check, and all of `## Publishing`. Also
+every `links` run and everything written from it: each map's `## Interactions`, and the index's
+`## Interaction matrix`, `## Feature paths` and `## Shared hotspots`. Haiku drafts leave
+`## Interactions` as `- (pending links)`; you fill it after `links --write`.
 
 **What Haiku does:**
 

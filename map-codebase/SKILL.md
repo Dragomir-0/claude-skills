@@ -1,6 +1,6 @@
 ---
 name: map-codebase
-description: Build or refresh architecture maps of a repo or workspace: before planning, when none exist, or when a drift check reports stale paths. Use for /map-codebase.
+description: Build or refresh architecture maps of a repo or workspace, with the feature paths and domain-to-domain seams agents need to traverse it: before planning, when none exist, or when a drift check reports stale paths. Use for /map-codebase.
 argument-hint: '[--update] [--verify]'
 disable-model-invocation: false
 allowed-tools: Bash, Read, Write, Edit, Glob, Grep, Artifact
@@ -11,7 +11,10 @@ allowed-tools: Bash, Read, Write, Edit, Glob, Grep, Artifact
 ## Overview
 
 A map exists so a future session can understand the **bigger picture** — what a feature flow
-does, where it lives, and what it touches — without scanning raw code. High signal, low tokens.
+does, where it lives, what it touches, and **where it hands off to another feature** — without
+scanning raw code. High signal, low tokens. An agent following a flow must be able to cross a
+domain boundary from the map alone: every domain map names the seams it calls into and is called
+through, and `index.md` shows the whole interaction graph and the paths features take through it.
 
 **The script does all deterministic work.** Always run `map.mjs` before any `Glob` or `Grep`, and
 never re-walk the tree by hand. Walking, stack detection, entry-point discovery, change detection
@@ -19,6 +22,8 @@ and drift checking cost nothing when the script does them and a great deal when 
 
 ```
 node ~/.claude/skills/map-codebase/map.mjs scan       # inventory + directory tree
+node ~/.claude/skills/map-codebase/map.mjs links      # in-repo seams: import graph folded onto domains
+node ~/.claude/skills/map-codebase/map.mjs links --write   # same, stored as .claude/maps/links.json
 node ~/.claude/skills/map-codebase/map.mjs update     # changed files, grouped by owning map
 node ~/.claude/skills/map-codebase/map.mjs verify     # drift check; exit 1 = drifted
 node ~/.claude/skills/map-codebase/map.mjs gitignore --write
@@ -79,8 +84,8 @@ tier "just this once." If they explicitly choose to proceed anyway, note it in `
 
 | Mode | Script call | What you do |
 |---|---|---|
-| **Full build** (default) | `scan` | Write `index.md`, a root `ARCHITECTURE_MAP.md`, and one map per domain. |
-| `--update` | `update` | Regenerate **only** the maps whose `regenerate` is true. Leave every other map untouched; still fold new locations into the ledger. |
+| **Full build** (default) | `scan`, `links` | Write `index.md`, a root `ARCHITECTURE_MAP.md`, and one map per domain. See `## Build order`. |
+| `--update` | `update`, `links --write` | Regenerate **only** the maps whose `regenerate` is true, plus the `## Interactions` section of any map whose links changed, plus the index's interaction sections. Leave every other map untouched; still fold new locations into the ledger. |
 | `--verify` | `verify` | Run the script, report its JSON, **stop**. No model reasoning, no file reads. |
 | **Workspace** | `workspace` / `edges` | See `workspace.md`. |
 
@@ -95,10 +100,57 @@ publish.
 **Finish every build and update by running `verify`.** It is the only thing that proves the paths
 you just cited resolve, and it costs one Bash call. A build that ends without it ships typos.
 
+## Build order
+
+1. `scan` (Preflight).
+2. `links` with no maps yet: **dir mode**. Clusters are directories (the script picks the
+   shallowest depth where no cluster holds half the source). Two directories with heavy import
+   traffic both ways are one feature split across folders: carve them as one domain.
+3. Carve domains (below) and write each domain map's `## Structure`, `## Flow` sections.
+4. `links --write`: **domain mode**. Files are assigned to the domains their maps own; the output
+   is the domain-to-domain graph. It is also stored as `.claude/maps/links.json` (full, uncapped)
+   for other agents and for `verify`.
+5. Write each map's `## Interactions`, then the index's `## Interaction matrix`,
+   `## Shared hotspots` and `## Feature paths`, from that output.
+6. `verify`, then publish.
+
+On `--update`, run `links --write` again after regenerating maps (`update` reports `links.rerun`).
+A seam can change without touching either map: if orders starts importing billing, `billing.md`'s
+"called by" is wrong even though no billing file changed. Rewrite only the `## Interactions`
+sections whose lines differ, and the index's interaction sections.
+
+## What `links` reports
+
+| Field | What it is | Where it goes |
+|---|---|---|
+| `links[]` | `from` domain imports `to` domain `imports` times; `seams` = top `file -> file` pairs. Imports of a hotspot are excluded | `## Interactions` both sides; matrix |
+| `hotspots[]` | files imported from 3+ domains other than their own; `barrel: true` = a re-export-only index file | `## Shared hotspots` |
+| `mechanisms[]` | queue / topic / socket / route / config-key names seen in 2+ domains | `## Interactions` (mechanism) |
+| `featurePaths[]` | anchor file (controller, route, handler, consumer, page, screen) → domains `reaches` within 4 imports, not walking through hotspots. Printed: top 3 per domain by reach (`--full` / `--write`: all) | `## Feature paths` |
+| `unmapped` | source no domain map owns; `imported` lists the most-depended-on; `ambiguous` = files two domains claim equally that the import vote could not settle | a new domain, or `## Not mapped` |
+| `coverage` | per language: files, resolved / external / unresolved imports; `uncovered` = source files by extension the graph cannot read (`.razor`, `.cshtml`, `.java`…) | `index.md` `## Authority` |
+
+Ties: a file two domain maps claim equally (both cite it, or both cite siblings in one flat
+`Models/` or `Services/` folder) goes to the tied domain whose files import it most, and is
+listed in `unmapped.ambiguous` when that vote ties. A long `ambiguous` list means the maps cite
+shared folders loosely: cite the shared files in a `shared`/`core` domain map, or leave them in
+`## Not mapped`.
+
+Languages: TS/JS (relative, `tsconfig`/`jsconfig` `paths` + `baseUrl` + `extends`, dynamic
+`import()`, `require`), C# (type references gated by namespace visibility: own and enclosing
+namespaces, `using`, `global using`, aliases), Python (absolute, `src/` layout, relative), Dart
+(`package:` self-imports, relative, `export`, `part`). Anything else contributes mechanisms only —
+**say in the map which languages the graph covered**, from `coverage`; a repo whose seams run
+through an uncovered language has an incomplete matrix, and the reader must know that.
+
+**Import links are facts; mechanisms are candidates** (the same string in two domains). Confirm a
+mechanism against its `sites` before recording it. Files on the global ignore list are never read.
+
 ## Domains
 
-`scan` returns a `tree`: the top directory levels with file counts and dominant extensions. Carve
-domains from that, not from taste.
+`scan` returns a `tree`: the top directory levels with file counts and dominant extensions; `links`
+in dir mode shows which of those directories actually depend on each other. Carve domains from
+both, not from taste.
 
 - A **domain** is one end-to-end feature area — the set of files a single feature request would
   touch together.
@@ -121,7 +173,7 @@ and the date is what the staleness check reads.
 
 ### `index.md`
 
-```
+~~~~
 # <Repo> map index
 Generated: 2026-08-27 (a1b2c3d)
 
@@ -129,6 +181,27 @@ Generated: 2026-08-27 (a1b2c3d)
 | Domain | Map | Covers |
 |---|---|---|
 | orders | `.claude/maps/orders.md` | capture through dispatch |
+
+## Interaction matrix
+| from \ to | orders | billing | notify |
+|---|---|---|---|
+| orders | — | 12 import | queue order-placed |
+| billing | | — | 3 import |
+
+```mermaid
+graph LR
+  orders -->|12 imports| billing
+  orders -.->|queue order-placed| notify
+  billing -->|3 imports| notify
+```
+Graph covers: ts 214 files, cs 0. Generated by `links` at a1b2c3d.
+
+## Feature paths
+- place order: `src/orders/orders.controller.ts` → orders → billing → notify
+- refund: `src/billing/refund.controller.ts` → billing → orders
+
+## Shared hotspots
+- `src/shared/user.ts` — imported by orders, billing, notify. Changing it touches all three.
 
 ## Not mapped
 - `tools/` — dev-only utilities, no runtime flow
@@ -148,7 +221,7 @@ CLAUDE.md says <X>. Where it disagreed with directory names, it won.
 |---|---|
 | index.md | https://claude.ai/code/artifact/... |
 | orders.md | https://claude.ai/code/artifact/... |
-```
+~~~~
 
 `## Published artifacts` sits last on purpose: it is run bookkeeping, and the top of `index.md`
 should stay dense with what the next session actually needs.
@@ -173,7 +246,23 @@ Generated: 2026-08-27 (a1b2c3d)
 - db: Orders insert
 - queue: ServiceBus:OrderQueue publish
 - (none — say so explicitly rather than leaving the heading out)
+
+## Interactions
+- calls billing via `src/billing/billing.service.ts` (import) — charge on capture
+- calls notify via queue `order-placed` (queue) — async confirmation
+- called by refunds via `src/orders/order.service.ts` (import) — reverses a line
+- shares `src/shared/user.ts` (hotspot)
 ```
+
+`## Interactions` is required on every domain map (`ARCHITECTURE_MAP.md` and `index.md` excepted).
+One line per link, in exactly this shape, because `verify` parses it:
+`- calls <domain> via <seam> (<mechanism>) — <why>` and
+`- called by <domain> via <seam> (<mechanism>) — <why>`. `<domain>` is the other map's file name
+without `.md`; `<seam>` is the file on the **other** side that this domain touches, backticked;
+`<mechanism>` is `import`, `queue`, `http`, `socket` or `db`. A domain with no links writes
+`- (none)`. Citations in `## Interactions`, `## Interaction matrix`, `## Shared hotspots` and
+`## Feature paths` are references, not ownership: `update` and `links` ignore them when deciding
+which map owns a file, so citing another domain's file there is safe.
 
 Rules the format depends on:
 
@@ -184,6 +273,9 @@ Rules the format depends on:
 - **Enumerate side effects explicitly**, never by implication: database writes (table +
   operation), external API calls (service + endpoint), queue publishes and consumes (queue/topic
   name, including LocalStack), file system writes, cache invalidations.
+- **Feature paths name the task, not the file.** Take `featurePaths` as the skeleton, group
+  anchors that serve one user-facing task, and write the task name a planner would search for.
+  Keep 5–15; a path through one domain only is not a feature path.
 - **Mermaid diagram only where a flow exceeds three steps.** A diagram for a two-step flow is
   noise that costs tokens to read.
 - **Abstract the *how*; detail the *what* and *where*.** No function bodies, no code dumps, no
@@ -236,6 +328,11 @@ publishing is unavailable or refused, say so, leave the files on disk and finish
 
 `verify` answers this deterministically: it returns `ageDays` and `stale` per map (default
 threshold 14 days, `--max-age` to change it), plus `emptyMaps` for maps that cite nothing at all.
+It also returns, **warn-only** (never part of `ok`, so maps written before this section existed
+keep passing `cleanup-crew`): `interactionsMissing` (domain maps with no `## Interactions`),
+`interactionsDrift` (a link in `links.json` not recorded on one side) and `linksStale`
+(graphed source or a domain map changed since `links.json` was last committed). `verify` reads the stored file and never rebuilds the graph.
+Report these to the user; fix them on the next build or update.
 A map is also stale if a spot-check fails — `Glob` the first three entries of its `## Structure`
 section and the target of the first `## Search hints` line.
 
@@ -261,7 +358,14 @@ with you, and you check every draft against source.
 - Dumping code, function bodies, or config contents into a map.
 - Writing a mermaid diagram for a two-step flow.
 - Describing a flow without enumerating its side effects.
+- Writing domain maps without running `links`, so `## Interactions` is guessed from names.
+- Recording only one side of a link: `calls billing` in orders without `called by orders` in billing.
+- Writing an Interactions line in any other shape than `- calls|called by <domain> via ...`.
+- Recording a `mechanisms` candidate without checking its sites.
+- Treating a barrel (`barrel: true`) as a real hotspot: name the modules behind it instead.
+- Skipping `links --write` on `--update` because no file in a map's domain changed.
 - Finishing without running `verify`, or without updating the ledger.
+- Publishing `links.json`. It is data for agents and `verify`, not a map; only `.md` maps publish.
 - Regenerating every map on `--update` when the script named one.
 - Finishing a build without publishing the maps, or publishing on `--verify`.
 - Publishing without `url` on a rebuild — that creates a duplicate artifact and strands the link
@@ -273,7 +377,7 @@ with you, and you check every draft against source.
 
 ## Tests
 
-`node run-tests.mjs` in this directory. 120 tests, no dependencies, Node 14.8+.
+`node run-tests.mjs` in this directory. 153 tests, no dependencies, Node 14.8+.
 
 ## Next step
 

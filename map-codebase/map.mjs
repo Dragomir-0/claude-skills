@@ -426,6 +426,31 @@ function ageInDays (iso, now) {
   return Math.floor((now - t) / 86400000)
 }
 
+// Sections that cite files in OTHER domains: the seam files a domain calls into, the domains a
+// feature path crosses, the hotspots every domain shares. Citing a file there is a reference, not
+// a claim of ownership — counting it would let a domain's Interactions list steal another
+// domain's changes on --update and pull its files into the wrong cluster in `links`.
+const CROSS_DOMAIN_SECTIONS =
+  /^##+\s*(?:Interactions|Interaction matrix|Shared hotspots|Feature paths)\b.*$/i
+
+/** Map text with its cross-domain sections removed: what the map OWNS rather than references. */
+export function ownedText (text) {
+  const out = []
+  let skip = false
+  let fence = false
+  for (const line of text.split('\n')) {
+    if (/^\s*(```|~~~)/.test(line)) fence = !fence
+    if (!fence && /^##+\s/.test(line)) skip = CROSS_DOMAIN_SECTIONS.test(line)
+    if (!skip) out.push(line)
+  }
+  return out.join('\n')
+}
+
+// Maps that describe the whole repo rather than one domain. They cite everything, so they own
+// nothing that a domain map also claims, and they are never a cluster in `links`.
+const ROOT_MAPS = new Set(['index.md', 'architecture_map.md', 'workspace_map.md'])
+export const isDomainMap = map => !ROOT_MAPS.has(path.posix.basename(map).toLowerCase())
+
 /** Every map file under .claude/maps, with its citations, ownership prefixes and header. */
 export function mapOwnership (root) {
   const mapsDir = path.join(root, '.claude', 'maps')
@@ -434,15 +459,17 @@ export function mapOwnership (root) {
     let text = ''
     try { text = fs.readFileSync(path.join(mapsDir, rel), 'utf8') } catch { /* unreadable */ }
     const cited = citedPaths(text)
+    const owned = citedPaths(ownedText(text))
     // A map citing src/Orders/Foo.cs owns src/Orders/ — otherwise a NEW file in an already-mapped
     // domain belongs to no map, and --update silently skips the domain it changed.
-    const prefixes = [...new Set(cited.map(c => {
+    const prefixes = [...new Set(owned.map(c => {
       const d = path.posix.dirname(c)
       return d === '.' ? '' : d + '/'
     }))].filter(Boolean).sort((a, b) => b.length - a.length)
     return {
       map: '.claude/maps/' + rel.replace(/\\/g, '/'),
       cited,
+      owned,
       prefixes,
       text,
       ...mapHeader(text)
@@ -450,15 +477,20 @@ export function mapOwnership (root) {
   })
 }
 
-/** Assign changed files to the map that owns them: exact citation first, then longest prefix. */
+/**
+ * Assign changed files to the map that owns them: exact citation first, then longest prefix.
+ * Domain maps are asked before root maps (index, ARCHITECTURE_MAP), which cite files from every
+ * domain and would otherwise claim them by sorting first.
+ */
 export function assignChanges (owners, changed) {
   const byMap = new Map(owners.map(o => [o.map, []]))
   const unowned = []
+  const ordered = [...owners.filter(o => isDomainMap(o.map)), ...owners.filter(o => !isDomainMap(o.map))]
   for (const f of changed) {
-    let hit = owners.find(o => o.cited.includes(f))
+    let hit = ordered.find(o => (o.owned ?? o.cited).includes(f))
     if (!hit) {
       let best = null
-      for (const o of owners) {
+      for (const o of ordered) {
         for (const p of o.prefixes) {
           if (f.startsWith(p) && (!best || p.length > best.len)) best = { o, len: p.length }
         }
@@ -527,7 +559,8 @@ export function verifyMaps (root, { maxAgeDays = 14, now = Date.now() } = {}) {
     return { ok: true }
   }
 
-  for (const o of mapOwnership(root)) {
+  const owners = mapOwnership(root)
+  for (const o of owners) {
     let missing = 0
     for (const cited of o.cited) {
       const r = resolve(cited)
@@ -564,7 +597,9 @@ export function verifyMaps (root, { maxAgeDays = 14, now = Date.now() } = {}) {
     guardrail,
     maps,
     emptyMaps: maps.filter(m => m.cited === 0 && !m.map.endsWith('/index.md')).map(m => m.map),
-    staleMaps: maps.filter(m => m.stale).map(m => m.map)
+    staleMaps: maps.filter(m => m.stale).map(m => m.map),
+    // Warn-only: reported, never folded into `ok`.
+    ...interactionsCheck(root, owners)
   }
 }
 
@@ -743,7 +778,7 @@ const EDGE_MATCHERS = [
   // so a route declared in one repo and called from another matches on the segment name.
   // This is the commonest cross-repo coupling of all (frontend to backend) and was invisible
   // until it was added.
-  { kind: 'httpRoute', re: /\[(?:Http(?:Get|Post|Put|Delete|Patch)|Route)\("([^"]+)"\)\]/g, segments: true },
+  { kind: 'httpRoute', re: /\[(?:Http(?:Get|Post|Put|Delete|Patch)|Route)\("([^"]+)"\)\]/g, segments: true, decl: true },
   // Anywhere in a string, not anchored to its start: client code routinely interpolates a base
   // URL first, e.g. `${environment.api}/api/v1/Thing/Action`.
   { kind: 'httpRoute', re: /(\/(?:api|API)\/[\w{}$.\-/]{2,120})/g, segments: true },
@@ -770,6 +805,26 @@ function routeSegments (raw) {
     .filter(s => !s.includes('{') && !s.includes('}') && !s.includes(':') && !s.includes('$'))
     .filter(s => !GENERIC_SEGMENTS.has(s.toLowerCase()))
     .filter(s => /^[A-Za-z][\w-]*$/.test(s))
+}
+
+/** Every contract-shaped identifier in a source text: [{ kind, name, index }]. */
+export function edgeNames (text) {
+  const out = []
+  // A route declaration's string also matches the generic string-path matchers; without this a
+  // declaration would count as a call of itself.
+  const declSpans = []
+  for (const { kind, re, segments, decl } of EDGE_MATCHERS) {
+    for (const m of text.matchAll(re)) {
+      if (!m[1]) continue
+      if (decl) declSpans.push([m.index, m.index + m[0].length])
+      else if (kind === 'httpRoute' && declSpans.some(([a, b]) => m.index >= a && m.index < b)) continue
+      const names = segments ? routeSegments(m[1]) : [m[1]]
+      for (const name of names) {
+        if (name.length >= 3) out.push({ kind, name, index: m.index, ...(decl && { decl: true }) })
+      }
+    }
+  }
+  return out
 }
 
 /**
@@ -813,27 +868,20 @@ export function discoverEdges (repos, { maxSites = DEFAULT_MAX_SITES } = {}) {
         return lo + 1
       }
 
-      for (const { kind, re, segments } of EDGE_MATCHERS) {
-        for (const m of text.matchAll(re)) {
-          if (!m[1]) continue
-          const names = segments ? routeSegments(m[1]) : [m[1]]
-          for (const name of names) {
-            if (name.length < 3) continue
-            const key = kind + ' ' + name
-            if (!seen.has(key)) {
-              seen.set(key, { kind, name, repos: new Set(), sites: [], siteCount: 0 })
-            }
-            const entry = seen.get(key)
-            entry.repos.add(repo.name)
-            entry.siteCount++
-            if (entry.sites.length < maxSites) {
-              entry.sites.push({
-                repo: repo.name,
-                file: rel,
-                line: lineAt(m.index)
-              })
-            }
-          }
+      for (const { kind, name, index } of edgeNames(text)) {
+        const key = kind + ' ' + name
+        if (!seen.has(key)) {
+          seen.set(key, { kind, name, repos: new Set(), sites: [], siteCount: 0 })
+        }
+        const entry = seen.get(key)
+        entry.repos.add(repo.name)
+        entry.siteCount++
+        if (entry.sites.length < maxSites) {
+          entry.sites.push({
+            repo: repo.name,
+            file: rel,
+            line: lineAt(index)
+          })
         }
       }
     }
@@ -853,6 +901,746 @@ export function discoverEdges (repos, { maxSites = DEFAULT_MAX_SITES } = {}) {
     edges: all.filter(e => e.repos.length >= 2),
     internal: all.filter(e => e.repos.length === 1)
   }
+}
+
+// --------------------------------------------------------- links (in-repo graph)
+//
+// Domain maps used to be written in isolation: nothing recorded where one feature calls into
+// another, so an agent following a flow hit a domain boundary and had to grep its way across.
+// `links` builds a file-level import graph for TS/JS, C#, Python and Dart, folds it onto the
+// domains the maps declare (or onto directories, before any map exists), and reports the seams.
+
+// Files the global ignore list bars. A script reading them on the model's behalf is still a read.
+const BARRED_SOURCE = [
+  /(^|\/)credentials[^/]*$/i, /(^|\/)secrets\//i, /\.local$/i, /(^|\/)\.env(\.[^/]*)?$/i,
+  /(^|\/)appsettings\.[^/]*$/i, /(^|\/)application-[^/]*\.(yml|properties)$/i,
+  /(^|\/)config\.json$/i, /(^|\/)web\.config$/i, /\.(pem|key|pub|pfx)$/i, /(^|\/)kubeconfig/i,
+  /(^|\/)\.(aws|azure|kube)\//i
+]
+export const isBarred = f => BARRED_SOURCE.some(re => re.test(f))
+
+const JS_EXTS = ['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.mts', '.cts', '.vue', '.svelte']
+const LANG_OF = new Map([
+  ...JS_EXTS.map(e => [e, 'js']), ['.cs', 'cs'], ['.py', 'py'], ['.dart', 'dart']
+])
+export const langOf = f => {
+  if (f.endsWith('.d.ts')) return null
+  return LANG_OF.get(path.posix.extname(f).toLowerCase()) ?? null
+}
+
+/**
+ * JSONC to JSON: comments and trailing commas removed, string contents untouched.
+ * tsconfig path aliases look like "@/*" and "src/*": a regex comment stripper reads the slash-star
+ * inside them as a comment opener and eats the rest of the file.
+ */
+export function stripJsonc (s) {
+  // Two string-aware passes: comments first, so a trailing comma followed by a comment is seen.
+  const pass = (src, onCode) => {
+    let out = ''
+    let inStr = false
+    for (let i = 0; i < src.length; i++) {
+      const c = src[i]
+      if (inStr) {
+        out += c
+        if (c === '\\') { out += src[i + 1] ?? ''; i++ } else if (c === '"') inStr = false
+        continue
+      }
+      if (c === '"') { inStr = true; out += c; continue }
+      const skip = onCode(src, i)
+      if (skip === null) { out += c; continue }
+      i = skip.to
+      out += skip.emit
+    }
+    return out
+  }
+  const noComments = pass(s, (src, i) => {
+    if (src[i] === '/' && src[i + 1] === '/') {
+      let j = i; while (j < src.length && src[j] !== '\n') j++
+      return { to: j - 1, emit: '' }
+    }
+    if (src[i] === '/' && src[i + 1] === '*') {
+      const e = src.indexOf('*/', i + 2)
+      return { to: e < 0 ? src.length : e + 1, emit: ' ' }
+    }
+    return null
+  })
+  return pass(noComments, (src, i) => {
+    if (src[i] !== ',') return null
+    let j = i + 1
+    while (j < src.length && /\s/.test(src[j])) j++
+    return src[j] === '}' || src[j] === ']' ? { to: i, emit: '' } : null
+  })
+}
+
+function readText (root, rel) {
+  try {
+    const abs = path.join(root, rel)
+    if (fs.statSync(abs).size > MAX_SOURCE_BYTES) return null
+    return fs.readFileSync(abs, 'utf8')
+  } catch { return null }
+}
+
+const joinRel = (dir, spec) => path.posix.normalize(dir === '.' || dir === '' ? spec : dir + '/' + spec)
+  .replace(/^\.\//, '')
+
+// ---- TS / JS
+
+const JS_IMPORT_RES = [
+  /\b(?:import|export)\s+(?:type\s+)?(?:[\w*{}\s,$]+?\s+from\s+)?["']([^"'\n]+)["']/g,
+  /\b(?:import|require)\s*\(\s*["']([^"'\n]+)["']\s*\)/g
+]
+
+/** Effective { baseDir, paths } of one tsconfig, following relative `extends` chains. */
+function loadTsconfig (root, rel, seen = new Set()) {
+  if (seen.has(rel)) return null
+  seen.add(rel)
+  const text = readText(root, rel)
+  if (text === null) return null
+  let cfg
+  try { cfg = JSON.parse(stripJsonc(text)) } catch { return null }
+  const dir = path.posix.dirname(rel)
+  let base = { baseDir: null, pathsDir: null, paths: null }
+  const ext = typeof cfg.extends === 'string' ? cfg.extends : null
+  if (ext && ext.startsWith('.')) {
+    let target = joinRel(dir, ext)
+    if (!target.endsWith('.json')) target += '.json'
+    base = loadTsconfig(root, target, seen) ?? base
+  }
+  const co = cfg.compilerOptions ?? {}
+  const baseDir = typeof co.baseUrl === 'string' ? joinRel(dir, co.baseUrl) : base.baseDir
+  // TS resolves `paths` against baseUrl when set, else against the tsconfig declaring them.
+  const paths = co.paths ?? base.paths
+  const pathsDir = co.paths
+    ? (typeof co.baseUrl === 'string' ? baseDir : dir)
+    : (typeof co.baseUrl === 'string' ? baseDir : base.pathsDir)
+  return { baseDir, pathsDir, paths }
+}
+
+function jsResolver (root, files) {
+  const present = new Set(files)
+  const configs = new Map()
+  for (const f of files) {
+    const b = path.posix.basename(f)
+    if (b === 'tsconfig.json' || b === 'jsconfig.json') {
+      const c = loadTsconfig(root, f)
+      if (c) configs.set(path.posix.dirname(f), c)
+    }
+  }
+  const nearest = new Map()
+  const configFor = file => {
+    let dir = path.posix.dirname(file)
+    const start = dir
+    if (nearest.has(start)) return nearest.get(start)
+    for (;;) {
+      if (configs.has(dir)) { nearest.set(start, configs.get(dir)); return configs.get(dir) }
+      if (dir === '.' || dir === '') { nearest.set(start, null); return null }
+      dir = path.posix.dirname(dir)
+    }
+  }
+  const tryFile = p => {
+    p = p.replace(/^\.\//, '')
+    if (present.has(p) && langOf(p)) return p
+    const stem = p.replace(/\.(m|c)?js$/, '') // ESM TypeScript imports './x.js' meaning './x.ts'
+    for (const e of JS_EXTS) if (present.has(stem + e)) return stem + e
+    for (const e of JS_EXTS) if (present.has(p + '/index' + e)) return p + '/index' + e
+    return null
+  }
+  return (from, spec) => {
+    if (spec.startsWith('.')) {
+      return tryFile(joinRel(path.posix.dirname(from), spec)) ?? 'unresolved'
+    }
+    const cfg = configFor(from)
+    if (cfg?.paths) {
+      for (const [pattern, targets] of Object.entries(cfg.paths)) {
+        const star = pattern.indexOf('*')
+        let rest = null
+        if (star < 0) { if (spec === pattern) rest = '' } else {
+          const pre = pattern.slice(0, star)
+          const suf = pattern.slice(star + 1)
+          if (spec.startsWith(pre) && spec.endsWith(suf) && spec.length >= pre.length + suf.length) {
+            rest = spec.slice(pre.length, spec.length - suf.length)
+          }
+        }
+        if (rest === null || !Array.isArray(targets)) continue
+        for (const t of targets) {
+          const hit = tryFile(joinRel(cfg.pathsDir ?? '.', t.replace('*', rest)))
+          if (hit) return hit
+        }
+      }
+    }
+    if (cfg?.baseDir !== null && cfg?.baseDir !== undefined) {
+      const hit = tryFile(joinRel(cfg.baseDir, spec))
+      if (hit) return hit
+    }
+    return 'external'
+  }
+}
+
+/** True when a JS/TS module only re-exports others (a barrel): it would dominate the hotspots. */
+function isBarrel (text) {
+  const body = text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')
+  if (!/\bexport\b[^;\n]*\bfrom\b/.test(body)) return false
+  const rest = body.replace(/\b(?:import|export)\s+(?:type\s+)?(?:[\w*{}\s,$]+?\s+from\s+)?["'][^"'\n]+["']\s*;?/g, '')
+  return /^[\s;]*$/.test(rest)
+}
+
+// ---- C#
+
+/** C# source with comments, strings and char literals blanked: identifiers only remain. */
+function stripCs (s) {
+  let out = ''
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i]
+    if (c === '/' && s[i + 1] === '/') { while (i < s.length && s[i] !== '\n') i++; out += '\n'; continue }
+    if (c === '/' && s[i + 1] === '*') { const e = s.indexOf('*/', i + 2); i = e < 0 ? s.length : e + 1; out += ' '; continue }
+    if (c === '"' && s.startsWith('"""', i)) { const e = s.indexOf('"""', i + 3); i = e < 0 ? s.length : e + 2; out += ' '; continue }
+    const verbatim = (c === '@' || c === '$') && (s[i + 1] === '"' || ((s[i + 1] === '@' || s[i + 1] === '$') && s[i + 2] === '"'))
+    if (c === '"' || verbatim) {
+      const isVerbatim = verbatim && s.slice(i, i + 3).includes('@')
+      i = s.indexOf('"', i)
+      for (i++; i < s.length; i++) {
+        if (!isVerbatim && s[i] === '\\') { i++; continue }
+        if (s[i] === '"') { if (isVerbatim && s[i + 1] === '"') { i++; continue } break }
+        if (!isVerbatim && s[i] === '\n') break
+      }
+      out += ' '
+      continue
+    }
+    if (c === '\'') {
+      const m = s.slice(i, i + 12).match(/^'(?:\\.[^']*|[^'\\\n])'/)
+      if (m) { i += m[0].length - 1; out += ' '; continue }
+    }
+    out += c
+  }
+  return out
+}
+
+const CS_TYPE_RE = /\b(?:class|interface|record|struct|enum)\s+(?:class\s+|struct\s+)?([A-Z_]\w*)/g
+const CS_NS_RE = /\bnamespace\s+([\w.]+)\s*[;{]/g
+
+function csIndex (root, files) {
+  const types = new Map() // name -> [{ file, ns }]
+  const parsed = new Map() // file -> { ns, usings, text }
+  const globalUsings = new Set()
+  for (const f of files) {
+    const raw = readText(root, f)
+    if (raw === null) continue
+    const text = stripCs(raw)
+    const nsDecls = [...text.matchAll(CS_NS_RE)].map(m => ({ ns: m[1], at: m.index }))
+    const nsAt = idx => { let ns = ''; for (const d of nsDecls) if (d.at < idx) ns = d.ns; return ns }
+    const usings = new Set()
+    const aliases = []
+    for (const m of text.matchAll(/^\s*(global\s+)?using\s+(?!static\b)(?:(\w+)\s*=\s*)?([\w.]+)\s*;/gm)) {
+      if (m[2]) {
+        const dot = m[3].lastIndexOf('.')
+        if (dot > 0) { usings.add(m[3].slice(0, dot)); aliases.push(m[3].slice(dot + 1)) }
+      } else if (m[1]) globalUsings.add(m[3])
+      else usings.add(m[3])
+    }
+    for (const m of text.matchAll(CS_TYPE_RE)) {
+      const ns = nsAt(m.index)
+      if (!types.has(m[1])) types.set(m[1], [])
+      types.get(m[1]).push({ file: f, ns })
+    }
+    parsed.set(f, { ns: nsDecls.map(d => d.ns), usings, aliases, text })
+  }
+  return { types, parsed, globalUsings }
+}
+
+function csEdges (idx) {
+  const out = new Map()
+  for (const [file, p] of idx.parsed) {
+    const visible = new Set(['', ...p.usings, ...idx.globalUsings])
+    for (const ns of p.ns) {
+      const parts = ns.split('.')
+      for (let i = parts.length; i > 0; i--) visible.add(parts.slice(0, i).join('.'))
+    }
+    const targets = new Set()
+    const names = new Set([...p.text.matchAll(/\b[A-Z_]\w*\b/g)].map(m => m[0]).concat(p.aliases))
+    for (const name of names) {
+      const cands = idx.types.get(name)
+      if (!cands) continue
+      for (const c of cands) {
+        if (c.file !== file && visible.has(c.ns)) targets.add(c.file)
+      }
+    }
+    out.set(file, targets)
+  }
+  return out
+}
+
+// ---- Python
+
+function pyResolver (files) {
+  const present = new Set(files)
+  const roots = new Set(['', 'src/'])
+  for (const f of files) {
+    const b = path.posix.basename(f)
+    if (b === 'pyproject.toml' || b === 'setup.py' || b === 'setup.cfg') {
+      const d = path.posix.dirname(f)
+      if (d !== '.') { roots.add(d + '/'); roots.add(d + '/src/') }
+    }
+  }
+  const modFile = p => present.has(p + '.py') ? p + '.py' : present.has(p + '/__init__.py') ? p + '/__init__.py' : null
+  const absolute = mod => {
+    const parts = mod.split('.')
+    for (let n = parts.length; n > 0; n--) {
+      for (const r of roots) {
+        const hit = modFile(r + parts.slice(0, n).join('/'))
+        if (hit) return hit
+      }
+    }
+    return null
+  }
+  return { modFile, absolute }
+}
+
+function pyImports (text) {
+  const out = []
+  const body = text.replace(/("""|''')[\s\S]*?\1/g, '').replace(/#.*$/gm, '')
+  for (const m of body.matchAll(/^\s*import\s+([\w.]+(?:\s+as\s+\w+)?(?:\s*,\s*[\w.]+(?:\s+as\s+\w+)?)*)/gm)) {
+    for (const part of m[1].split(',')) out.push({ dots: 0, mod: part.trim().split(/\s+/)[0], names: [] })
+  }
+  for (const m of body.matchAll(/^\s*from\s+(\.*)([\w.]*)\s+import\s+(\([^)]*\)|[^\n]+)/gm)) {
+    const names = m[3].replace(/[()\\]/g, ' ').split(',').map(s => s.trim().split(/\s+/)[0]).filter(n => n && n !== '*')
+    out.push({ dots: m[1].length, mod: m[2], names })
+  }
+  return out
+}
+
+// ---- Dart
+
+function dartResolver (root, files) {
+  const present = new Set(files)
+  const packages = new Map()
+  for (const f of files) {
+    if (path.posix.basename(f) !== 'pubspec.yaml') continue
+    const m = (readText(root, f) ?? '').match(/^name:\s*["']?([\w]+)/m)
+    if (m) packages.set(m[1], path.posix.dirname(f))
+  }
+  return (from, spec) => {
+    if (spec.startsWith('dart:')) return 'external'
+    const pm = spec.match(/^package:([\w]+)\/(.+)$/)
+    if (pm) {
+      if (!packages.has(pm[1])) return 'external'
+      const p = joinRel(packages.get(pm[1]), 'lib/' + pm[2])
+      return present.has(p) ? p : 'unresolved'
+    }
+    const p = joinRel(path.posix.dirname(from), spec)
+    return present.has(p) ? p : 'unresolved'
+  }
+}
+
+const DART_IMPORT_RE = /^\s*(?:import|export|part)\s+["']([^"']+)["']/gm
+
+/**
+ * File-level dependency graph over the repo's TS/JS, C#, Python and Dart source.
+ * Returns { edges: Map<file, Set<file>>, coverage, barrels: Set<file>, texts: Map<file, text> }.
+ */
+export function buildImportGraph (root, files) {
+  const src = files.filter(f => langOf(f) && !isBarred(f))
+  const edges = new Map()
+  const texts = new Map()
+  const barrels = new Set()
+  const cov = {}
+  const tally = (lang, k) => {
+    cov[lang] = cov[lang] ?? { files: 0, resolved: 0, external: 0, unresolved: 0 }
+    cov[lang][k]++
+  }
+  const add = (a, b) => { if (a !== b) { if (!edges.has(a)) edges.set(a, new Set()); edges.get(a).add(b) } }
+
+  const byLang = { js: [], cs: [], py: [], dart: [] }
+  for (const f of src) byLang[langOf(f)].push(f)
+
+  if (byLang.js.length) {
+    const resolve = jsResolver(root, files)
+    for (const f of byLang.js) {
+      const text = readText(root, f)
+      if (text === null) continue
+      texts.set(f, text)
+      tally('js', 'files')
+      if (isBarrel(text)) barrels.add(f)
+      for (const re of JS_IMPORT_RES) {
+        for (const m of text.matchAll(re)) {
+          const r = resolve(f, m[1])
+          if (r === 'external' || r === 'unresolved') tally('js', r)
+          else { tally('js', 'resolved'); add(f, r) }
+        }
+      }
+    }
+  }
+
+  if (byLang.cs.length) {
+    const idx = csIndex(root, byLang.cs)
+    for (const [f, targets] of csEdges(idx)) {
+      tally('cs', 'files')
+      for (const t of targets) { tally('cs', 'resolved'); add(f, t) }
+    }
+    for (const f of byLang.cs) { const t = readText(root, f); if (t !== null) texts.set(f, t) }
+    cov.cs && (cov.cs.typesIndexed = idx.types.size)
+  }
+
+  if (byLang.py.length) {
+    const { modFile, absolute } = pyResolver(files)
+    for (const f of byLang.py) {
+      const text = readText(root, f)
+      if (text === null) continue
+      texts.set(f, text)
+      tally('py', 'files')
+      for (const imp of pyImports(text)) {
+        const hits = []
+        if (imp.dots > 0) {
+          let dir = path.posix.dirname(f)
+          for (let i = 1; i < imp.dots; i++) dir = path.posix.dirname(dir)
+          const pkg = imp.mod ? joinRel(dir, imp.mod.replace(/\./g, '/')) : (dir === '.' ? '' : dir)
+          for (const n of imp.names) { const h = modFile(joinRel(pkg || '.', n)); if (h) hits.push(h) }
+          if (!hits.length) { const h = pkg ? modFile(pkg) : null; if (h) hits.push(h) }
+          if (hits.length) { tally('py', 'resolved'); hits.forEach(h => add(f, h)) } else tally('py', 'unresolved')
+        } else {
+          for (const n of imp.names) { const h = absolute(imp.mod + '.' + n); if (h) hits.push(h) }
+          if (!hits.length) { const h = absolute(imp.mod); if (h) hits.push(h) }
+          if (hits.length) { tally('py', 'resolved'); hits.forEach(h => add(f, h)) } else tally('py', 'external')
+        }
+      }
+    }
+  }
+
+  if (byLang.dart.length) {
+    const resolve = dartResolver(root, files)
+    for (const f of byLang.dart) {
+      const text = readText(root, f)
+      if (text === null) continue
+      texts.set(f, text)
+      tally('dart', 'files')
+      for (const m of text.matchAll(DART_IMPORT_RE)) {
+        const r = resolve(f, m[1])
+        if (r === 'external' || r === 'unresolved') tally('dart', r)
+        else { tally('dart', 'resolved'); add(f, r) }
+      }
+    }
+  }
+
+  // Source the graph cannot read (.razor, .java, .go...): without this count a Blazor or mixed
+  // repo looked fully covered while half its features were invisible to `links`.
+  const uncovered = {}
+  for (const f of files) {
+    const ext = path.posix.extname(f).toLowerCase()
+    if (!SOURCE_EXTS.has(ext) || langOf(f) || f.endsWith('.d.ts') || isBarred(f)) continue
+    uncovered[ext] = (uncovered[ext] ?? 0) + 1
+  }
+  if (Object.keys(uncovered).length) cov.uncovered = uncovered
+
+  return { edges, coverage: cov, barrels, texts }
+}
+
+/**
+ * Directory clusters for a repo with no maps yet: the shallowest depth (1-4) at which no single
+ * cluster holds more than half the source. A fixed depth of 2 folds all of src/app/** into one
+ * cluster in the commonest frontend layout, which tells the model nothing.
+ */
+export function dirClusters (files) {
+  const src = files.filter(f => langOf(f) && !isBarred(f))
+  const keyAt = (f, d) => {
+    const parts = f.split('/').slice(0, -1)
+    return parts.length ? parts.slice(0, d).join('/') : '.'
+  }
+  let chosen = 4
+  for (let d = 1; d <= 4; d++) {
+    const counts = new Map()
+    for (const f of src) counts.set(keyAt(f, d), (counts.get(keyAt(f, d)) ?? 0) + 1)
+    const max = Math.max(0, ...counts.values())
+    if (counts.size >= 2 && max <= src.length / 2) { chosen = d; break }
+  }
+  const of = new Map(src.map(f => [f, keyAt(f, chosen)]))
+  return { depth: chosen, of }
+}
+
+/**
+ * Domain clusters from the maps' owned citations: exact citation, then longest prefix.
+ *
+ * A file two domains claim equally (both cite it, or both cite siblings in a flat Models/ or
+ * Services/ folder) is a tie. Taking the first map's claim let one domain swallow every shared
+ * model in the repo, so a tie is settled by the domains that import the file (a majority among
+ * the tied domains), and stays unmapped when that vote ties too or `edges` is not given.
+ */
+export function domainClusters (root, files, edges = null) {
+  const owners = mapOwnership(root).filter(o => isDomainMap(o.map))
+  if (!owners.length) return null
+  const name = o => path.posix.basename(o.map, '.md')
+  const src = files.filter(f => langOf(f) && !isBarred(f))
+  const of = new Map()
+  const tied = new Map() // file -> candidate domain names
+  for (const f of src) {
+    let cands = owners.filter(o => (o.owned ?? o.cited).includes(f))
+    if (!cands.length) {
+      let len = 0
+      for (const o of owners) {
+        for (const p of o.prefixes) {
+          if (!f.startsWith(p)) continue
+          if (p.length > len) { len = p.length; cands = [o] } else if (p.length === len && !cands.includes(o)) cands.push(o)
+        }
+      }
+    }
+    if (cands.length === 1) of.set(f, name(cands[0]))
+    else if (cands.length > 1) tied.set(f, cands.map(name))
+  }
+  if (tied.size && edges) {
+    const votes = new Map()
+    for (const [from, targets] of edges) {
+      const c = of.get(from)
+      if (!c) continue
+      for (const t of targets) {
+        if (!tied.get(t)?.includes(c)) continue
+        if (!votes.has(t)) votes.set(t, new Map())
+        votes.get(t).set(c, (votes.get(t).get(c) ?? 0) + 1)
+      }
+    }
+    for (const [f, v] of votes) {
+      const ranked = [...v.entries()].sort((a, b) => b[1] - a[1])
+      if (ranked.length === 1 || ranked[0][1] > ranked[1][1]) { of.set(f, ranked[0][0]); tied.delete(f) }
+    }
+  }
+  const unowned = src.filter(f => !of.has(f))
+  return { of, unowned, ambiguous: [...tied.keys()].sort(), domains: owners.map(name) }
+}
+
+// Files a feature starts from: what a request, a message, or a user lands on first.
+const ANCHOR_RE = new RegExp([
+  /Controller\.(cs|ts|js|py)$/.source, /(^|\/)(?:\w+\.)?routes?\.(ts|js|py)$/.source,
+  /\.routes\.ts$/.source, /(Handler|Consumer|Endpoint|Endpoints|Function|Job|Worker|Hub)\.cs$/.source,
+  /(^|\/)(views|urls|api|endpoints|tasks)\.py$/.source, /(_screen|_page)\.dart$/.source,
+  /(Page|Screen|Route)\.(tsx|jsx|vue|svelte)$/.source, /\.(page|component)\.ts$/.source,
+  /(^|\/)(page|route)\.(tsx|ts|js)$/.source
+].join('|'), 'i') // Angular/Nest name them orders.controller.ts, .NET OrdersController.cs
+
+const MAX_HOPS = 4
+
+/**
+ * Clusters reachable from a file within MAX_HOPS imports, in first-reached order.
+ *
+ * Hotspots (a User model, a DbContext) are counted but never walked through: every feature
+ * imports them, so walking through them made every controller "reach" every domain — true of the
+ * type graph, and useless as a feature path.
+ */
+function reach (start, edges, of, hot) {
+  const order = []
+  const seenC = new Set()
+  const seenF = new Set([start])
+  const shared = new Set()
+  let frontier = [start]
+  for (let hop = 0; hop <= MAX_HOPS && frontier.length; hop++) {
+    const next = []
+    for (const f of frontier) {
+      if (hot.has(f)) { shared.add(f); continue }
+      const c = of.get(f)
+      if (c && !seenC.has(c)) { seenC.add(c); order.push(c) }
+      for (const t of edges.get(f) ?? []) if (!seenF.has(t)) { seenF.add(t); next.push(t) }
+    }
+    frontier = next.sort()
+  }
+  return { reaches: order, viaHotspots: shared.size }
+}
+
+/** Blank import/require/export-from specifier strings so mechanism matchers cannot read them. */
+function blankImportSpecifiers (text) {
+  const blank = s => s.replace(/["'][^"'\n]+["']/, q => q[0] + ' '.repeat(q.length - 2) + q[0])
+  let t = text
+  for (const re of JS_IMPORT_RES) t = t.replace(re, blank)
+  return t.replace(DART_IMPORT_RE, blank)
+}
+
+const HOTSPOT_MIN = 3
+
+/**
+ * Seams between clusters. `mode` is 'domains' when maps exist, else 'dirs'.
+ * Every list is complete here; the CLI caps what it prints.
+ */
+export function computeLinks (root, { files = listFiles(root), maxSites = DEFAULT_MAX_SITES } = {}) {
+  const graph = buildImportGraph(root, files)
+  const dom = domainClusters(root, files, graph.edges)
+  const mode = dom ? 'domains' : 'dirs'
+  const dir = dom ? null : dirClusters(files)
+  const of = dom ? dom.of : dir.of
+
+  // Cluster sizes.
+  const sizes = new Map()
+  for (const c of of.values()) sizes.set(c, (sizes.get(c) ?? 0) + 1)
+  if (dom) for (const d of dom.domains) if (!sizes.has(d)) sizes.set(d, 0)
+
+  const importers = new Map() // target file -> Set(cluster of importer)
+  for (const [from, targets] of graph.edges) {
+    const cf = of.get(from)
+    if (!cf) continue
+    for (const to of targets) {
+      if (!importers.has(to)) importers.set(to, new Set())
+      importers.get(to).add(cf)
+    }
+  }
+
+  // Hotspot: imported by HOTSPOT_MIN+ clusters other than its own. Computed before the links,
+  // because an import of a shared User model is not a seam between two features: counted as one,
+  // it made every domain "call" the domain that happens to own the model.
+  const hotspots = [...importers.entries()]
+    .map(([file, cs]) => [file, [...cs].filter(c => c !== of.get(file))])
+    .filter(([, cs]) => cs.length >= HOTSPOT_MIN)
+    .map(([file, cs]) => {
+      const h = { file, cluster: of.get(file) ?? null, importedBy: cs.sort() }
+      if (graph.barrels.has(file)) h.barrel = true
+      return h
+    })
+    .sort((a, b) => b.importedBy.length - a.importedBy.length || a.file.localeCompare(b.file))
+  const hot = new Set(hotspots.map(h => h.file))
+
+  // Cluster-to-cluster import edges, with the file pairs that carry them.
+  const pairs = new Map()
+  const unmappedImported = new Map()
+  for (const [from, targets] of graph.edges) {
+    const cf = of.get(from)
+    for (const to of targets) {
+      const ct = of.get(to)
+      if (cf && !ct && dom) unmappedImported.set(to, (unmappedImported.get(to) ?? 0) + 1)
+      if (!cf || !ct || cf === ct || hot.has(to)) continue
+      const key = cf + '\0' + ct
+      if (!pairs.has(key)) pairs.set(key, { from: cf, to: ct, imports: 0, seams: new Map() })
+      const p = pairs.get(key)
+      p.imports++
+      const s = from + ' -> ' + to
+      p.seams.set(s, (p.seams.get(s) ?? 0) + 1)
+    }
+  }
+  const links = [...pairs.values()]
+    .map(p => ({
+      from: p.from,
+      to: p.to,
+      imports: p.imports,
+      seams: [...p.seams.keys()].sort((a, b) => {
+        // Prefer the seam whose target is imported most from this cluster: that is the API.
+        const ta = a.split(' -> ')[1]
+        const tb = b.split(' -> ')[1]
+        return (importers.get(tb)?.size ?? 0) - (importers.get(ta)?.size ?? 0) || a.localeCompare(b)
+      }).slice(0, maxSites)
+    }))
+    .sort((a, b) => b.imports - a.imports || a.from.localeCompare(b.from) || a.to.localeCompare(b.to))
+
+  // Mechanisms: queue / socket / route / config-key names shared by 2+ clusters. Route names are
+  // case-folded, and a route only counts when one cluster declares it and ANOTHER calls it: in one
+  // repo every controller declaring its own "details" action is a convention, not a coupling.
+  const mech = new Map()
+  for (const [f, text] of graph.texts) {
+    const c = of.get(f)
+    if (!c) continue
+    for (const { kind, name, decl } of edgeNames(blankImportSpecifiers(text))) {
+      const key = kind + ' ' + (kind === 'httpRoute' ? name.toLowerCase() : name)
+      if (!mech.has(key)) {
+        mech.set(key, { kind, name, clusters: new Set(), decl: new Set(), call: new Set(), sites: [] })
+      }
+      const e = mech.get(key)
+      if (!e.clusters.has(c) && e.sites.length < maxSites + 2) e.sites.push(c + ':' + f)
+      e.clusters.add(c)
+      ;(decl ? e.decl : e.call).add(c)
+    }
+  }
+  const crossesClusters = e => {
+    if (e.clusters.size < 2) return false
+    if (e.kind !== 'httpRoute') return true
+    return [...e.call].some(c => [...e.decl].some(d => d !== c))
+  }
+  const mechanisms = [...mech.values()]
+    .filter(crossesClusters)
+    .map(e => ({ kind: e.kind, name: e.name, clusters: [...e.clusters].sort(), sites: e.sites }))
+    .sort((a, b) => b.clusters.length - a.clusters.length || a.kind.localeCompare(b.kind) ||
+                    a.name.localeCompare(b.name))
+
+  const anchors = [...of.keys()].filter(f => ANCHOR_RE.test(f) && !/(^|\/)(tests?|spec|__tests__)\//i.test(f) &&
+    !/\.(spec|test)\.\w+$/.test(f))
+  const featurePaths = anchors
+    .map(f => ({ anchor: f, cluster: of.get(f), ...reach(f, graph.edges, of, hot) }))
+    .filter(p => p.reaches.length >= 2)
+    .sort((a, b) => a.cluster.localeCompare(b.cluster) || a.anchor.localeCompare(b.anchor))
+
+  const out = {
+    mode,
+    clusters: [...sizes.entries()].map(([name, files]) => ({ name, files }))
+      .sort((a, b) => b.files - a.files || a.name.localeCompare(b.name)),
+    links,
+    hotspots,
+    mechanisms,
+    featurePaths,
+    coverage: graph.coverage
+  }
+  if (dir) out.depth = dir.depth
+  if (dom) {
+    out.unmapped = {
+      count: dom.unowned.length,
+      ambiguous: dom.ambiguous,
+      imported: [...unmappedImported.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+        .map(([f]) => f)
+    }
+  }
+  return out
+}
+
+export const LINKS_FILE = 'links.json'
+
+/** Expected Interactions lines per domain, from a links.json written by `links --write`. */
+function readLinksFile (root) {
+  const p = path.join(root, '.claude', 'maps', LINKS_FILE)
+  if (!fs.existsSync(p)) return null
+  try { return JSON.parse(fs.readFileSync(p, 'utf8')) } catch { return null }
+}
+
+/** Parsed `## Interactions` lines: [{ dir: 'calls'|'called by', domain }]. */
+export function interactionLines (text) {
+  const out = []
+  let inside = false
+  for (const line of text.split('\n')) {
+    if (/^##+\s/.test(line)) { inside = /^##+\s*Interactions\b/i.test(line); continue }
+    if (!inside) continue
+    const m = line.match(/^\s*[-*]\s*(?:\*\*)?(calls|called by)(?:\*\*)?\s+`?([\w.-]+)`?/i)
+    if (m) out.push({ dir: m[1].toLowerCase(), domain: m[2] })
+  }
+  return out
+}
+
+/**
+ * Interactions health, warn-only: never changes verify's `ok`, because cleanup-crew gates every
+ * commit on it and maps written before this section existed must keep passing.
+ * Reads links.json rather than rebuilding the graph, so verify stays one cheap call.
+ */
+function interactionsCheck (root, owners) {
+  const domainMaps = owners.filter(o => isDomainMap(o.map))
+  const missing = domainMaps.filter(o => !/^##+\s*Interactions\b/im.test(o.text)).map(o => o.map)
+  const links = readLinksFile(root)
+  const result = { interactionsMissing: missing }
+  if (!links) return result
+  const head = git(root, ['rev-parse', 'HEAD'], 65536)
+  const headShort = head ? head.trim().slice(0, 7) : null
+  if (links.headSha && headShort && !links.headSha.startsWith(headShort) && !headShort.startsWith(links.headSha)) {
+    // A new HEAD alone is not staleness: a docs-only or config commit leaves the graph as it was.
+    // Stale when graphed source or a domain map (which moves cluster boundaries) changed since, or
+    // when the stored commit is gone (rebased away) and nothing can be compared.
+    // Diff from the commit that last stored links.json when there is one: a build commits its new
+    // maps together with links.json, and diffing from headSha would read those maps as changes.
+    const stored = (git(root, ['log', '-1', '--format=%H', '--', '.claude/maps/' + LINKS_FILE]) ?? '').trim()
+    const diff = git(root, ['diff', '--name-only', stored || links.headSha, '--'])
+    const changed = diff === null ? null : diff.split('\n').map(s => s.trim()).filter(Boolean).filter(f =>
+      (langOf(f) && !isBarred(f)) || (/^\.claude\/maps\/.+\.md$/.test(f) && isDomainMap(f)))
+    if (changed === null || changed.length) result.linksStale = true
+  }
+  const byName = new Map(domainMaps.map(o => [path.posix.basename(o.map, '.md'), o]))
+  const drift = []
+  for (const l of links.links ?? []) {
+    const a = byName.get(l.from)
+    const b = byName.get(l.to)
+    if (a && !interactionLines(a.text).some(x => x.dir === 'calls' && x.domain === l.to)) {
+      drift.push({ map: a.map, expected: 'calls ' + l.to })
+    }
+    if (b && !interactionLines(b.text).some(x => x.dir === 'called by' && x.domain === l.from)) {
+      drift.push({ map: b.map, expected: 'called by ' + l.from })
+    }
+  }
+  result.interactionsDrift = drift
+  return result
 }
 
 // ------------------------------------------------------------------------- cli
@@ -890,8 +1678,9 @@ export function parseArgs (argv) {
 }
 
 const USAGE =
-  'usage: map.mjs <scan|update|verify|gitignore|workspace|edges> [--root <dir>] [options]\n' +
+  'usage: map.mjs <scan|links|update|verify|gitignore|workspace|edges> [--root <dir>] [options]\n' +
   '  scan [--full]                  inventory one repo (lists capped unless --full)\n' +
+  '  links [--full] [--write]       in-repo seams: domain/dir import edges, hotspots, feature paths\n' +
   '  update [--full]                files changed since each map was generated, by owning map\n' +
   '  verify [--max-age <days>]      drift, case drift, empty maps, guardrail violations\n' +
   '  gitignore [--write]            report or add the pipeline artifact ignore entries\n' +
@@ -1010,6 +1799,15 @@ function updateCmd (root, flags) {
     unowned: cap(unowned),
     unownedTotal: unowned.length
   }
+  // A seam can change without touching the map on either side of it: orders starts importing
+  // billing, and billing.md's "called by" and the index matrix are now wrong though billing's
+  // files never changed. Re-running links is how --update sees that.
+  const links = readLinksFile(root)
+  if (owners.length) {
+    out.links = links
+      ? { stored: true, headSha: links.headSha ?? null, rerun: union.length > 0 }
+      : { stored: false, rerun: true }
+  }
   if (owners.length === 0) {
     out.hint = 'No maps exist yet - run a full build rather than an update.'
   } else if (owners.every(o => !o.sha)) {
@@ -1019,6 +1817,74 @@ function updateCmd (root, flags) {
     out.hint = unowned.length + ' changed file(s) belong to no map - a new domain, or a domain ' +
       'whose map cites nothing near them. Decide whether they need a new map.'
   }
+  say(out)
+  return 0
+}
+
+const LINK_CAP = 40
+const HOTSPOT_CAP = 15
+const MECH_CAP = 25
+const PATHS_PER_CLUSTER = 3
+const UNMAPPED_CAP = 10
+
+/** The n paths per cluster that reach the most clusters: a global cap let one domain fill it. */
+function capPathsPerCluster (paths, n) {
+  const by = new Map()
+  for (const p of paths) { if (!by.has(p.cluster)) by.set(p.cluster, []); by.get(p.cluster).push(p) }
+  return [...by.values()].flatMap(ps => ps
+    .sort((a, b) => b.reaches.length - a.reaches.length || a.anchor.localeCompare(b.anchor))
+    .slice(0, n))
+}
+
+function linksCmd (root, flags) {
+  const r = computeLinks(root, { maxSites: flags.sites })
+  const head = git(root, ['rev-parse', 'HEAD'], 65536)
+  const headSha = head ? head.trim().slice(0, 7) : null
+  const cap = (arr, n) => (flags.full ? arr : arr.slice(0, flags.limit || n))
+  const out = {
+    root,
+    headSha,
+    mode: r.mode,
+    ...(r.depth && { depth: r.depth }),
+    // "name files" strings: object keys repeated per cluster were most of the payload.
+    clusters: r.clusters.map(c => c.name + ' ' + c.files),
+    linkCount: r.links.length,
+    links: cap(r.links, LINK_CAP),
+    hotspotCount: r.hotspots.length,
+    hotspots: cap(r.hotspots, HOTSPOT_CAP),
+    mechanismCount: r.mechanisms.length,
+    mechanisms: cap(r.mechanisms, MECH_CAP),
+    featurePathCount: r.featurePaths.length,
+    featurePaths: flags.full ? r.featurePaths : capPathsPerCluster(r.featurePaths, flags.limit || PATHS_PER_CLUSTER),
+    coverage: r.coverage
+  }
+  if (r.unmapped) {
+    out.unmapped = {
+      count: r.unmapped.count,
+      ambiguousCount: r.unmapped.ambiguous.length,
+      ambiguous: cap(r.unmapped.ambiguous, UNMAPPED_CAP),
+      imported: cap(r.unmapped.imported, UNMAPPED_CAP)
+    }
+  }
+  const shownAll = out.links.length === r.links.length && out.hotspots.length === r.hotspots.length &&
+    out.mechanisms.length === r.mechanisms.length && out.featurePaths.length === r.featurePaths.length
+  if (!shownAll) out.truncated = 'Lists are capped. --full lifts the caps; --write stores everything.'
+  if (flags.write) {
+    if (r.mode !== 'domains') {
+      out.written = false
+      out.writeNote = 'No domain maps yet: links.json is only written in domain mode.'
+    } else {
+      const p = path.join(root, '.claude', 'maps', LINKS_FILE)
+      const stamp = new Date().toISOString().slice(0, 10)
+      fs.writeFileSync(p, JSON.stringify({ generated: stamp, headSha, ...r }, null, 1) + '\n')
+      out.written = '.claude/maps/' + LINKS_FILE
+    }
+  }
+  out.hint = r.mode === 'dirs'
+    ? 'No domain maps yet: clusters are directories. Directories that import each other heavily ' +
+      'are one feature split across folders; use that when carving domains.'
+    : 'Import links are facts; mechanisms are candidates (same string in two domains) - confirm ' +
+      'before recording. Write each link as "calls <to>" in <from>.md and "called by <from>" in <to>.md.'
   say(out)
   return 0
 }
@@ -1109,7 +1975,7 @@ function cli (argv) {
 
   // ---- repo-scoped commands ----
 
-  if (!['scan', 'update', 'verify', 'gitignore'].includes(cmd)) {
+  if (!['scan', 'links', 'update', 'verify', 'gitignore'].includes(cmd)) {
     process.stderr.write(USAGE)
     return 2
   }
@@ -1129,6 +1995,7 @@ function cli (argv) {
 
   if (cmd === 'scan') return scanCmd(root, flags)
   if (cmd === 'update') return updateCmd(root, flags)
+  if (cmd === 'links') return linksCmd(root, flags)
   if (cmd === 'verify') {
     const r = verifyMaps(root, { maxAgeDays: flags.maxAge })
     say({ root, ...r })
