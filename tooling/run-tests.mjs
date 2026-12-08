@@ -13,5 +13,9 @@ import './lib/quiet-run.test.mjs'
 import './lib/coverage-summary.test.mjs'
 import './lib/ledger.test.mjs'
 import './lib/roadmap.test.mjs'
+import './hooks/guards.test.mjs'
+import './hooks/session.test.mjs'
+import './hooks/maps.test.mjs'
+import './hooks/handoff-required.test.mjs'
 
 process.exit(await run())

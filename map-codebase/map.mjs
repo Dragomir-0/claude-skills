@@ -7,6 +7,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { pathToFileURL } from 'node:url'
+import { planClaudeMd, applyClaudeMd, claudeMdHealth, CLAUDE_MD_LIMIT } from './claudemd.mjs'
 
 // Directories that are build output, dependency caches, or tool state. Anything gitignored is
 // already excluded by listFiles(); this list is the fallback for trees git cannot answer for,
@@ -455,7 +456,7 @@ export const isDomainMap = map => !ROOT_MAPS.has(path.posix.basename(map).toLowe
 export function mapOwnership (root) {
   const mapsDir = path.join(root, '.claude', 'maps')
   if (!fs.existsSync(mapsDir)) return []
-  return walk(mapsDir).filter(f => f.endsWith('.md')).map(rel => {
+  return walk(mapsDir).filter(f => f.endsWith('.md') && !f.includes('/')).map(rel => {
     let text = ''
     try { text = fs.readFileSync(path.join(mapsDir, rel), 'utf8') } catch { /* unreadable */ }
     const cited = citedPaths(text)
@@ -599,7 +600,8 @@ export function verifyMaps (root, { maxAgeDays = 14, now = Date.now() } = {}) {
     emptyMaps: maps.filter(m => m.cited === 0 && !m.map.endsWith('/index.md')).map(m => m.map),
     staleMaps: maps.filter(m => m.stale).map(m => m.map),
     // Warn-only: reported, never folded into `ok`.
-    ...interactionsCheck(root, owners)
+    ...interactionsCheck(root, owners),
+    ...claudeMdHealth(root, listFiles(root), { domainMaps: owners.filter(o => isDomainMap(o.map)).length })
   }
 }
 
@@ -1684,6 +1686,7 @@ const USAGE =
   '  update [--full]                files changed since each map was generated, by owning map\n' +
   '  verify [--max-age <days>]      drift, case drift, empty maps, guardrail violations\n' +
   '  gitignore [--write]            report or add the pipeline artifact ignore entries\n' +
+  '  claudemd [--write] [--limit n] plan or write per-folder CLAUDE.md files (default limit 150 lines)\n' +
   '  workspace                      repo inventory for a container of 2+ repos\n' +
   '  edges [--sites n] [--limit n]  cross-repo integration candidates\n' +
   '  verify --workspace             drift across every repo in the workspace\n'
@@ -1703,7 +1706,7 @@ function mapsState (root) {
   if (!fs.existsSync(mapsDir)) {
     return { exist: false, note: 'No maps yet - this is a full build.' }
   }
-  const files = walk(mapsDir).filter(f => f.endsWith('.md'))
+  const files = walk(mapsDir).filter(f => f.endsWith('.md') && !f.includes('/'))
   const indexPath = path.join(mapsDir, 'index.md')
   let searchHints = 0
   if (fs.existsSync(indexPath)) {
@@ -1889,6 +1892,43 @@ function linksCmd (root, flags) {
   return 0
 }
 
+/**
+ * Plans (or with --write, writes) a CLAUDE.md for every folder a domain owns plus the repo root,
+ * and brings any CLAUDE.md over the limit under it. Needs domain maps: exits 5 without them.
+ */
+function claudemdCmd (root, flags) {
+  const limit = flags.limit || CLAUDE_MD_LIMIT
+  const owners = mapOwnership(root)
+  if (!owners.some(o => isDomainMap(o.map))) {
+    say({
+      error: 'no domain maps',
+      hint: 'Write the domain maps first (a full build), then run claudemd. CLAUDE.md files are generated from them.'
+    })
+    return 5
+  }
+  const files = listFiles(root)
+  const plan = planClaudeMd({ root, files, limit, deps: { owners, assign: assignChanges, isDomainMap } })
+  const applied = flags.write ? applyClaudeMd(root, plan) : null
+  const ignored = git(root, ['check-ignore', '-q', '.claude/maps/x.md']) !== null
+  const warnings = []
+  const moved = plan.items.filter(i => i.split || i.spilled).map(i => i.file)
+  if (ignored && moved.length) {
+    warnings.push('.claude/maps/ is gitignored, so the overflow files for ' + moved.join(', ') +
+      ' exist only on this machine. Anyone else must run map-codebase to regenerate the details. ' +
+      'Hand-written text that was split out (' + plan.items.filter(i => i.split).map(i => i.file).join(', ') +
+      ') is NOT regenerable: do not commit the trimmed file unless its .handwritten.md is tracked.')
+  }
+  for (const i of plan.items.filter(i => i.skipped)) warnings.push(i.file + ' skipped: ' + i.skipped)
+  say({
+    root, limit, write: !!flags.write, domains: plan.domains,
+    files: plan.items.map(({ text, extra, ...rest }) => ({ ...rest, overflow: extra.map(e => e.file) })),
+    orphaned: plan.orphaned, capped: plan.capped,
+    ...(applied || {}),
+    warnings
+  })
+  return 0
+}
+
 function workspaceCmd (ws) {
   say({
     root: ws.root,
@@ -1975,7 +2015,7 @@ function cli (argv) {
 
   // ---- repo-scoped commands ----
 
-  if (!['scan', 'links', 'update', 'verify', 'gitignore'].includes(cmd)) {
+  if (!['scan', 'links', 'update', 'verify', 'gitignore', 'claudemd'].includes(cmd)) {
     process.stderr.write(USAGE)
     return 2
   }
@@ -1996,6 +2036,7 @@ function cli (argv) {
   if (cmd === 'scan') return scanCmd(root, flags)
   if (cmd === 'update') return updateCmd(root, flags)
   if (cmd === 'links') return linksCmd(root, flags)
+  if (cmd === 'claudemd') return claudemdCmd(root, flags)
   if (cmd === 'verify') {
     const r = verifyMaps(root, { maxAgeDays: flags.maxAge })
     say({ root, ...r })

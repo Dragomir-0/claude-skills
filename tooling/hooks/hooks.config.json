@@ -1,0 +1,15 @@
+{
+  "protectedBranches": ["main", "master", "qa", "prod", "production"],
+  "ceiling": { "tokens": 350000, "nearMargin": 40000 },
+  "handoff": {
+    "enforce": true,
+    "maxBlocks": 8,
+    "sections": [
+      { "name": "pacing rule", "pattern": "pacing" },
+      { "name": "task and goal", "pattern": "task|goal" },
+      { "name": "key decisions", "pattern": "decision" },
+      { "name": "files touched", "pattern": "files?" },
+      { "name": "next steps", "pattern": "next steps?" }
+    ]
+  }
+}
