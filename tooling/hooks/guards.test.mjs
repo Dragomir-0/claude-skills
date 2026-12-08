@@ -117,6 +117,19 @@ test('ignore-guard: global list across file tools', () => {
   ]) assert.equal(ask(tool, ti), null, JSON.stringify(ti))
 })
 
+test('ignore-guard: common secret stores beyond the global list ask too, by name only; look-alike source files do not', () => {
+  const ask = p => ignore({ tool_name: 'Read', tool_input: { file_path: p }, cwd: HERE }, [])
+  for (const p of ['/h/.ssh/id_ed25519', 'k/id_rsa.bak', '/h/.ssh/config', 'a/store.p12', 'a/app.jks', 'a/x.keystore', 'a/db.kdbx', '/h/.npmrc', '/h/.netrc', '/h/.pgpass',
+    '/h/.git-credentials', '/h/.docker/config.json', '/h/.vault-token', 'infra/prod.tfvars', 'infra/terraform.tfstate', 'infra/terraform.tfstate.backup',
+    'a/secrets.json', 'a/secret.yml', 'a/api.secret', 'a/api.secrets', 'fn/local.settings.json', 'a/service-account-prod.json', 'a/gcp_credentials.json']) {
+    assert.equal(ask(p).hookSpecificOutput.permissionDecision, 'ask', p)
+  }
+  for (const p of ['src/secretsManager.ts', 'src/Secrets.cs', 'docs/secrets-policy.md', 'src/idempotent.ts', 'a/npmrc-notes.md', 'infra/main.tf', 'src/keystore-client.ts']) {
+    assert.equal(ask(p), null, p)
+  }
+  assert.equal(matchIgnored('infra/prod.tfvars', []), '*.tfvars / *.tfstate')
+})
+
 test('ignore-guard: shell commands are covered too', () => {
   const run = command => ignore({ tool_name: 'Bash', tool_input: { command }, cwd: HERE }, [])
   assert.equal(run('cat config.json').hookSpecificOutput.permissionDecision, 'ask')

@@ -30,7 +30,10 @@ export function lintSkillMd (text, folderName) {
 }
 
 export function runTests (root, runner, timeout = 90000) {
-  const r = spawnSync(process.execPath, [runner], { cwd: root, encoding: 'utf8', timeout, windowsHide: true })
+  // map-codebase's older tests resolve map.mjs against the working directory, so that suite must
+  // run from its own folder (`node run-tests.mjs` inside map-codebase/, as its README says).
+  const cwd = path.basename(path.dirname(runner)) === 'map-codebase' ? path.dirname(runner) : root
+  const r = spawnSync(process.execPath, [runner], { cwd, encoding: 'utf8', timeout, windowsHide: true })
   const out = `${r.stdout || ''}${r.stderr || ''}`
   if (r.error && r.error.code === 'ETIMEDOUT') return { ok: false, lines: [`tests timed out after ${timeout / 1000}s`] }
   if (r.status === 0) return { ok: true, lines: [] }

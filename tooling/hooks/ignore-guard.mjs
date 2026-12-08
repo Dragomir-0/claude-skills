@@ -32,6 +32,26 @@ export const GLOBAL_PATTERNS = [
   ['.claude/hooks/', /(^|\/)\.claude\/hooks(\/|$)/]
 ]
 
+// Secret stores that are not on the global list but are just as sensitive. Matched by NAME ONLY:
+// the guard never opens a file, it only asks before a tool call touches one. Kept separate so the
+// global list above stays an exact mirror of ~/.claude/CLAUDE.md.
+export const SECRET_PATTERNS = [
+  ['ssh private key', /(^|\/)id_(rsa|dsa|ecdsa|ed25519)(\.[^/]*)?$/],
+  ['.ssh/', /(^|\/)\.ssh(\/|$)/],
+  ['*.p12 / *.jks / *.keystore / *.ppk', /\.(p12|jks|keystore|ppk)$/],
+  ['*.kdbx', /\.kdbx$/],
+  ['.npmrc / .netrc / .pgpass / .htpasswd', /(^|\/)\.(npmrc|netrc|pgpass|htpasswd)$/],
+  ['.git-credentials', /(^|\/)\.git-credentials$/],
+  ['.docker/config.json', /(^|\/)\.docker\/config\.json$/],
+  ['.vault-token', /(^|\/)\.vault-token$/],
+  ['*.tfvars / *.tfstate', /\.(tfvars|tfstate)(\.backup)?$/],
+  ['secrets.* / secret.*', /(^|\/)secrets?\.(json|ya?ml|toml|xml|txt|properties|ini)$/],
+  ['*.secret / *.secrets', /\.secrets?$/],
+  ['local.settings.json', /(^|\/)local\.settings\.json$/],
+  ['service-account*.json', /(^|\/)service[-_]?account[^/]*\.json$/],
+  ['*_credentials.json / *-credentials.json', /[-_]credentials\.json$/]
+]
+
 /** Turns one .claudeignore line into a regex, or null for blanks and comments. */
 export function ignoreLineToRegex (line) {
   let l = line.trim()
@@ -53,6 +73,7 @@ export function matchIgnored (p, projectRegexes = []) {
   const n = norm(p).toLowerCase()
   if (!n) return null
   for (const [label, re] of GLOBAL_PATTERNS) if (re.test(n)) return label
+  for (const [label, re] of SECRET_PATTERNS) if (re.test(n)) return label
   for (const re of projectRegexes) if (re.test(n)) return '.claudeignore'
   return null
 }
