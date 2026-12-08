@@ -27,6 +27,7 @@ node ~/.claude/skills/map-codebase/map.mjs links --write   # same, stored as .cl
 node ~/.claude/skills/map-codebase/map.mjs update     # changed files, grouped by owning map
 node ~/.claude/skills/map-codebase/map.mjs verify     # drift check; exit 1 = drifted
 node ~/.claude/skills/map-codebase/map.mjs gitignore --write
+node ~/.claude/skills/map-codebase/map.mjs claudemd [--write] # per-folder CLAUDE.md files (plan, or write)
 ```
 
 Every command accepts `--root <dir>`. If the user invoked `/map-codebase --root <dir>`, pass it
@@ -112,12 +113,47 @@ you just cited resolve, and it costs one Bash call. A build that ends without it
    for other agents and for `verify`.
 5. Write each map's `## Interactions`, then the index's `## Interaction matrix`,
    `## Shared hotspots` and `## Feature paths`, from that output.
-6. `verify`, then publish.
+6. `claudemd --write` (see `## CLAUDE.md per folder`). Needs the domain maps, so it comes last.
+7. `verify`, then publish.
 
-On `--update`, run `links --write` again after regenerating maps (`update` reports `links.rerun`).
+On `--update`, run `links --write` again after regenerating maps (`update` reports `links.rerun`),
+then `claudemd --write` (cheap, deterministic, writes only files whose text changed).
 A seam can change without touching either map: if orders starts importing billing, `billing.md`'s
 "called by" is wrong even though no billing file changed. Rewrite only the `## Interactions`
 sections whose lines differ, and the index's interaction sections.
+
+## CLAUDE.md per folder
+
+`map.mjs claudemd` turns the domain maps into small `CLAUDE.md` files, so an agent that opens a folder
+gets its map without being told to look. Run it after the maps and `links --write`; without `--write`
+it prints the plan and changes nothing. Do not hand-write these files from the maps: the script
+does it deterministically.
+
+- **Which folders:** one per folder a domain owns (the directories holding its files, climbed to the
+  parent while the domain still owns 70% of it; a domain spanning folders gets one each, up to 12,
+  the rest reported under `capped`), plus the repo root. Folders no domain owns get none.
+- **What goes in:** everything the script writes sits between `<!-- map-codebase:start -->` and
+  `<!-- map-codebase:end -->`: title, `@` import of the domain map, `## Files here` from the map's
+  `## Structure`, `## Interactions` with an `@` import of the CLAUDE.md of each domain it calls
+  (max 5). The root imports `index.md` and each domain's primary folder. Text outside the markers is
+  the author's and is never rewritten; a block is replaced in place, a missing one is appended.
+- **Size limit (default 150 lines, `--limit n`)**, enforced on EVERY `CLAUDE.md` in the repo, not
+  only generated ones. Over the limit: first the block's detail sections move to
+  `.claude/maps/<domain>/<folder>.details.md` behind one `@` import; if hand-written text still leaves
+  the file too long, whole sections move, verbatim and in order, to `<folder>.handwritten.md` (under
+  `_root/` or `_other/` for files no domain owns) and an `@` import is left in an
+  `<!-- map-codebase:overflow -->` region. Relative `@` imports in moved text are re-pointed so they
+  still resolve. Nothing is deleted; reruns change nothing.
+- **Orphans:** a block in a folder no domain owns any more is reported under `orphaned`; `--write`
+  removes it, and deletes the file only if nothing else was in it.
+- **Gitignore caveat:** `.claude/maps/` is gitignored by default, so overflow files and the map
+  imports exist only where map-codebase ran. Relay the `warnings` the command prints. Never tell the
+  user a split `CLAUDE.md` is safe to commit unless its `.handwritten.md` is tracked.
+- **Cost:** `@` imports load when the file does. A folder CLAUDE.md pulls in its whole domain map, and
+  the root pulls in each domain's CLAUDE.md. Mention this once if the maps are large.
+
+`verify` reports, warn-only (never part of `ok`): `claudeMdOversized`, `claudeMdBrokenImports`
+(only inside generated regions, not the author's text) and `claudeMdMissing`.
 
 ## What `links` reports
 
@@ -374,10 +410,13 @@ with you, and you check every draft against source.
 - Publishing before `verify` has passed, so a guardrail hit ships to an external service.
 - Passing `favicon` on a redeploy, which changes the tab icon people navigate by.
 - Forgetting to write the new URLs back into `## Published artifacts`.
+- Hand-writing per-folder CLAUDE.md files instead of running `claudemd`, or editing inside the
+  `map-codebase:start/end` markers (the next run overwrites it).
+- Finishing a build without `claudemd --write`, or without relaying its `warnings`.
 
 ## Tests
 
-`node run-tests.mjs` in this directory. 153 tests, no dependencies, Node 14.8+.
+`node run-tests.mjs` in this directory. 174 tests, no dependencies, Node 14.8+.
 
 ## Next step
 
