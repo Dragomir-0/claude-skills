@@ -1,13 +1,8 @@
 ---
 name: cleanup-crew
-description: >
-  Stash, branch off an up-to-date base, restore work, refresh docs, and drive a reviewed
-  conventional commit and push in preparation for a pull request. Hard-pauses for the base
-  branch, the new branch name, any stash conflict, and the composed commit. Triggered by
-  /cleanup-crew.
+description: Stash, branch off an up-to-date base, restore, refresh README/changelog, reviewed conventional commit and push ready for a PR. Also run by /execute-plan per milestone. Use for /cleanup-crew.
 disable-model-invocation: false
-model: haiku
-allowed-tools: Bash(git *), Read, Write, Edit, Glob, Grep, AskUserQuestion
+allowed-tools: Bash(git *), Bash(node *), Read, Write, Edit, Glob, Grep, AskUserQuestion
 ---
 
 # cleanup-crew
@@ -18,7 +13,8 @@ branch ready for a pull request.
 **Fresh session first.** This skill needs no conversation history — only the working tree. If the
 session already carries a lot of context (earlier tickets, long test runs, browser output), say in
 one line: "Context is large — `/clear` and re-run `/cleanup-crew` to save usage." Then stop unless
-the user says to continue anyway.
+the user says to continue anyway. **Skip this advice when invoked by `/execute-plan`** (see
+*Mid-feature mode*) — that context is intentional.
 
 Execute the steps **in this exact order**. Steps marked **HARD PAUSE** stop and wait for the
 user — do not run the next git command until they answer.
@@ -73,6 +69,41 @@ not, so they can finish or revert deliberately.
 
 **Deployment ordering is not branch ordering.** The plan may require the backend to deploy first;
 that says nothing about the order you commit in. Do not reorder repos on your own initiative.
+
+## Mid-feature mode — invoked by `/execute-plan`
+
+`/execute-plan` calls this skill (`Skill` tool, current session, never a subagent) right after the
+user types 'Approve' at a milestone hard stop and the `APPROVED` ledger line is written. The caller
+passes the milestone number and whether it is the first on this branch. Telegraphing, hard pauses
+and guardrails apply unchanged; only the step list differs.
+
+**First milestone on the branch — the full run, with one adaptation.** `/execute-plan` §6 has
+already put the work on a feature branch, and `createBranch` fails on a name that exists. So if
+the current branch is not the base branch, **HARD PAUSE** (`AskUserQuestion`) before step 1:
+"Work is already on `<current>`. Stay on it (recommended), or stash and re-branch off base?"
+
+- **Stay** — skip steps 1–4. Step 7 commits and pushes `<current>`.
+- **Re-branch** — steps 1–4 as written; the new name must differ from `<current>`, which is left
+  untouched.
+
+On the base branch (or no isolation yet), steps 1–4 run as written. Then steps 0 and 5–7.
+
+**Later milestones — same branch, no branch work.** Skip steps 1–4 and never create or switch
+branches. Run 0, 5, 6, 7 on the current branch. Step 5/6 tickets: reuse the first run's, show them
+and confirm rather than re-asking. The commit title names the milestone.
+
+**Steps 8 and 9 are deferred.** The plan and ledger are live recovery state (`/execute-plan` §7
+still reads them) and so is the handoff document. Run step 8 once, when the caller says the plan
+finished (last milestone approved and §7 passed, or the roadmap item converged). Run step 9 only
+when the caller says the whole run has no work left.
+
+**Report back** the commit hash and push result; the caller logs
+`CLEANUP | milestone=<N> | commit=<hash> | push=<ok|failed|skipped>`. If the commit or push fails
+or is declined, say so — the caller does not start the next milestone until the user decides.
+
+**Cross-repo plan.** Apply *Cross-repo mode* once per milestone: the branches already share a name
+(`/execute-plan` §5b), so ask only the stay/re-branch question, once, and confirm each repo's
+commit separately.
 
 ## 0 — Drift preflight
 
@@ -256,26 +287,30 @@ gitignored per the pipeline contract and never reach the commit either way, so r
 pure workspace tidying, not something that changes what was just pushed. Runs automatically, no
 hard pause — but state plainly which plans (if any) were removed, and which were left and why.
 
-## 9 — Remove the consumed handoff document
+## 9 — Mark the consumed handoff document
 
 Once the branch is committed and pushed, any handoff document written for this session's working
 directory describes state that no longer exists — the work it was meant to hand off is now landed.
 
-Locate it in `~/.claude/handoff/`: sanitize the absolute working directory path by replacing every
-`:` and `\` with `-` (e.g. `C:\Users\Jason_Weiss\Projects\claude-skills` becomes
-`C--Users-Jason-Weiss-Projects-claude-skills`), then look for `<sanitized>.md` and its sibling
-`<sanitized>.requested` in that directory.
+**Handoff location.** Read it from your CLAUDE.md (any stated handoff folder). If it names none,
+use `~/.claude/handoff/`. Below, `<handoff-dir>` is that folder. Locate this session's file:
+sanitize the absolute working directory path by replacing every path separator and `:` with `-`
+(e.g. `C:\Users\you\Projects\app` becomes `C--Users-you-Projects-app`), then look for
+`<sanitized>.md` and its sibling `<sanitized>.requested` in `<handoff-dir>`.
 
-- **Either file exists** → delete whichever are present. The work they described is committed and
-  pushed; there is nothing left to hand off.
+- **`<sanitized>.md` exists** → do not delete it. **Overwrite it in place** with a short
+  "consumed" notice: the date/time (from the `date` command), the branch and commit hash that
+  landed the work, and one line saying there is nothing left to hand off. Then, only if your
+  CLAUDE.md asks for a handoff ledger or log, append a row the way it describes (local date/time
+  from `date`, file name, action `Updated`, one-line summary); never edit or delete past rows.
+- **`<sanitized>.requested` exists** → delete it. It is only a request marker with no content.
 - **Neither exists** → nothing to do, say so.
 
 **Never touch another workspace's handoff files.** Match only the sanitized path for *this*
-session's own working directory — every other `*.md`/`*.requested` pair in `~/.claude/handoff/`
-belongs to a different project's in-progress or unread recovery state, and deleting one destroys
-context that cannot be reconstructed.
+session's own working directory, inside `<handoff-dir>`.
 
-Runs automatically, no hard pause — but state plainly whether a handoff document was removed.
+Runs automatically, no hard pause — but state plainly whether a handoff document was marked
+consumed.
 
 ## Guardrails
 
@@ -301,9 +336,17 @@ Runs automatically, no hard pause — but state plainly whether a handoff docume
 - Skipping the drift preflight because "it's probably fine". It is free.
 - Deleting a plan whose ledger isn't fully approved, or one with no ledger at all — step 8 removes
   only genuinely finished plans, never mid-flight or unstarted ones.
-- Deleting a handoff document belonging to a different workspace than the one just committed —
-  step 9 matches only this session's own sanitized working-directory path.
+- Running step 8 or 9 after a mid-feature milestone — they would delete the live plan and ledger
+  and mark the live handoff consumed. They are deferred to the end of the run.
+- Re-branching off base after milestone 2+, or without asking after milestone 1.
+- Touching a handoff document belonging to a different workspace than the one just committed —
+  step 9 matches only this session's own sanitized working-directory path. And never delete the
+  handoff itself: overwrite it in place (and log it if your CLAUDE.md asks for a ledger).
 
 ## End of the pipeline
 
 This is the last stage. The branch is pushed; open the pull request from here.
+
+## Task handoff
+
+After every task follow `~/.claude/skills/_shared/pipeline-contract.md` -> "Task handoff and context hygiene": write the optimised handoff, say `run /clear`, remind about auto-compact until confirmed, and keep planned tasks small and outlined.
