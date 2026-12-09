@@ -1,6 +1,6 @@
 ---
 name: ui-ux-pro-max
-description: "UI/UX design intelligence for web, mobile, and desktop. This skill should be used when designing, building, reviewing, or fixing interfaces, including pages, components, design systems, accessibility, interaction, responsive layout, typography, color, charts, and stack-specific UI implementation. Searchable local data: 79 searchable styles (50 active), 192 product palettes and reasoning profiles, 74 font pairings, 119 UX guidelines, 105 icons, 17 GSAP presets, 25 chart types, and 22 stacks."
+description: "UI/UX design intelligence (styles, palettes, fonts, UX guidelines, charts, stacks). Use when designing, building, reviewing or fixing interfaces: pages, components, design systems, accessibility, layout, typography, color."
 ---
 
 # UI/UX Pro Max - Design Intelligence
@@ -738,3 +738,7 @@ Scope notice: This checklist is for App UI (iOS/Android/React Native/Flutter).
 - [ ] Auto-rotating content has pause/stop controls and stops on focus or reduced motion
 - [ ] Failed forms retain inline field errors; multi-error forms also focus a linked error summary after submit
 - [ ] Accessibility traits/roles/states (selected, disabled, expanded) are announced correctly
+
+## Task handoff
+
+After every task follow `~/.claude/skills/_shared/pipeline-contract.md` -> "Task handoff and context hygiene": write the optimised handoff, say `run /clear`, remind about auto-compact until confirmed, and keep planned tasks small and outlined.

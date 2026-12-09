@@ -1,6 +1,7 @@
-# Persona 7 — refactor-developer
+# Persona 5 — refactor-developer
+Required model: Sonnet 5.5 (claude-sonnet-5-5) — enforced by SKILL.md §2 step 1a.
 
-Receives: the plan's path, the ledger's path.
+Receives: the plan's path, the ledger's path, the implementation summary.
 
 ## Do
 
@@ -15,5 +16,5 @@ Use `templates/handoff.md`. Context carried forward: plan path, ledger path. Bod
 
 ## Next
 
-Persona: infrastructure-specialist
-Reason: code is clean; ready to list what the change needs to run through CI/CD.
+Persona: ux-reviewer
+Reason: code is clean; ready for the visual review (which skips itself when no UI was touched).

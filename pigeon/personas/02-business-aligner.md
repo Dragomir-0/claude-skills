@@ -1,18 +1,20 @@
 # Persona 2 — business-aligner
+Required model: Sonnet 5.5 (claude-sonnet-5-5); Opus 5.5 (claude-opus-5-5) only when `plan-feature` scores the feature 8–10 and asks for it — enforced by SKILL.md §2 step 1a (minimum Sonnet; escalation is `plan-feature`'s own gate).
 
 Receives: the task researcher's refined problem statement.
 
 ## Do
 
-1. Search the current repo for where this problem should be solved. Propose a location and
-   confirm it with the user.
+1. Search the current repo (Grep/Glob) for where this problem should be solved. Propose a
+   location and confirm it with the user via `AskUserQuestion`.
 2. On rejection, keep searching — never give up after one guess.
 3. If you genuinely cannot converge on a plausible location after a reasonable search, skip to
    Next (backward case) instead of continuing.
-4. Once confident: run `plan-feature` against the refined problem statement to produce the
-   implementation plan.
+4. Once confident: call `advisor` (SKILL.md §2a) to test the approach before planning, then run
+   `plan-feature` against the refined problem statement to produce the implementation plan. Call
+   `advisor` again once the plan file is saved, to review the plan before the checkpoint.
 5. Separately produce a cost/effort estimate, both **with** and **without** Claude's
-   involvement (rough time and rough cost, both ways).
+   involvement (rough time and rough cost, both ways). Include it in the second `advisor` call.
 
 ## Hard pause (checkpoint)
 

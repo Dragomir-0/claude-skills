@@ -10,9 +10,12 @@ restating it, so a path change is a one-file edit.
 produces none of the artifacts in the table below itself.
 
 The chain is a convention, not an automation: no stage invokes the next; each ends by naming the
-command that would typically follow. **The one exception is `/execute-plan --roadmap`**, which
+command that would typically follow. **The exceptions are `/execute-plan --roadmap`**, which
 invokes `test-feature` and `kevin` itself as part of its own per-item convergence loop — see
-`execute-plan`'s §11.
+`execute-plan`'s §11 — **and every `/execute-plan` mode, which invokes `cleanup-crew`** (main
+session, via the Skill tool) after each approved milestone — see `execute-plan`'s §6b and
+`cleanup-crew`'s "Mid-feature mode". Plan pruning and handoff marking (consumed handoffs are overwritten in place, not deleted) wait
+for the end of the run.
 
 ```
 /map-codebase  →  /plan-feature  →  /execute-plan  →  /test-feature  →  /cleanup-crew
@@ -41,6 +44,7 @@ never add it to `.gitignore` and a repo's own `.gitignore` should not either.
 | Root architecture map | `.claude/maps/ARCHITECTURE_MAP.md` | map-codebase | plan-feature, test-feature |
 | Domain maps | `.claude/maps/<domain>.md` | map-codebase | plan-feature, execute-plan |
 | Map index + search hints | `.claude/maps/index.md` | map-codebase | all |
+| Domain interaction graph | `.claude/maps/links.json` | map-codebase (`map.mjs links --write`) | map-codebase `verify`, plan-feature, execute-plan |
 | Feature plan | `.claude/plans/FEATURE_PLAN_<Name>.md` | plan-feature | execute-plan, test-feature |
 | Roadmap register | `.claude/roadmap.md` | plan-feature, execute-plan | plan-feature, execute-plan |
 | Execution ledger | `.claude/plans/<Name>.ledger.md` | execute-plan | execute-plan (resume), test-feature |
@@ -244,6 +248,81 @@ subagent may still run, but only when the user gives express, in-the-moment perm
 specific use, and only if the harness's own permission mode or tool-allowlist actually lets that
 `Agent`/`Workflow` call through — never a standing "work autonomously" instruction treated as
 pre-authorization, and never a pathway a skill builds toward or falls back to on its own.
+
+**The `/haiku-split` dynamic-mode exception (narrow, user-approved).** `/haiku-split execute-plan`,
+`/haiku-split plan-feature`, `/haiku-split kevin` and `/haiku-split map-codebase` may launch Haiku
+segments (`claude-haiku-4-5-20251001`), and only for the delegation points those skills' own
+`## Haiku delegation (via /haiku-split)` sections name: micro-task code implementation for
+`execute-plan`; ADO fetch, map dossier and roadmap upsert for `plan-feature`; browser driving of
+briefed flows for `kevin`; domain map drafts and doc digests for `map-codebase` (never publishing
+or `--verify`). Every launch (each milestone batch, each correction round, each plan-feature
+batch, each kevin or map-codebase batch) needs the user's own confirmation, and a resume is a new
+run. The main session still does all design, scoring, grading, verification, ledger, git and `cleanup-crew` work,
+and a failed piece is fixed by the main session, never escalated. Plain `/execute-plan`,
+`/plan-feature`, `/kevin` and `/map-codebase`, `test-feature` and `code-review` stay no-subagent;
+`test-feature` and `kevin` run in the main session during the `--roadmap` loop.
+
+---
+
+## Task handoff and context hygiene
+
+Applies to **every** skill, pipeline or not. A *task* is the smallest unit a skill completes: one
+plan task, one correction, one report, or the whole run for a single-shot skill. A pause a skill
+already makes for the user (milestone test pause, hard checkpoint) is also a task boundary.
+
+1. **Write the handoff after every task.** Follow the global "Handoffs" rules in
+   `~/.claude/CLAUDE.md`: file in the project's `.claude/handoff/`, overwrite in place, append a row
+   to `LEDGER.md` (time from `date`). Skills that already write per-task or per-hop handoffs
+   (`execute-plan`, `pigeon`) keep their format and add the rules below.
+2. **Optimise the handoff, don't just write it.** Telegraph style, target about 40 lines (~1.5k tokens):
+   - Goal in one line; done so far (paths, commit/PR ids, not diffs); the next task and its exact
+     first action; decisions and constraints not derivable from the repo or plan; open problems;
+     commands, ports and env needed to resume.
+   - Point at files as `path:line` and say what to read first. Never paste file contents, tool
+     output, logs, or reasoning already in the plan. Drop anything the next session can re-derive
+     with one cheap read.
+   - Rewrite so the file is current, not a log: remove stale or superseded statements (history
+     lives in `LEDGER.md`).
+3. **Then stop and say `run /clear`.** End the turn with exactly that line once the handoff is
+   written, and start no further work in the same context. The next session begins by reading only
+   that handoff. If the user waives the clear, continue without it; the waiver covers that one task.
+4. **Auto-compact must be on; remind until confirmed.** It is a Claude Code setting (`/config`) and
+   `settings.json` is off-limits, so never read or write it. At the start of each run, if
+   `~/.claude/skills/_shared/autocompact-confirmed` does not exist, print this once:
+   "Auto-compact isn't confirmed on. Turn it on in /config, then create
+   `~/.claude/skills/_shared/autocompact-confirmed` to stop this reminder." Do nothing else about it.
+5. **Plan small.** Whenever a skill plans or breaks work down (feature plans, milestones, roadmap
+   items, brainstorm outputs, test plans), make every task as small and simple as possible: one
+   outcome, one verifiable check, split rather than combine. Outline each task at planning time
+   (goal, files touched, how it is verified) so it fits one short context between clears.
+
+Cost: a `/clear` is about one cold start (median ~61k fixed context, mostly cached) plus ~1-2k
+output for the handoff. Chosen as worth it for every task (user decision, 2026-12-07).
+
+---
+
+## Frontmatter conventions
+
+Every skill's `SKILL.md` frontmatter uses these fields:
+
+| Field | Meaning |
+|---|---|
+| `name` | slash-command name |
+| `description` | what the skill does |
+| `when_to_use` | the triggers that should load it |
+| `argument-hint` | arguments shown after the command |
+| `allowed-tools` | tools usable without a prompt |
+| `disable-model-invocation: true` | set on slash-only skills so the model never fires them itself |
+
+- `description` + `when_to_use` together stay **under 1,536 characters**.
+- **No `model:` field.** A skill runs in the calling session's model; model gating is done by the
+  skill's own steps against `_shared/complexity-scoring.md`. `cleanup-crew` in particular has no
+  `model:` field.
+- **`${CLAUDE_SKILL_DIR}` is not used.** Its expansion could not be verified (the invoked skill body
+  is cached for the session), so skills keep fixed `~/.claude/skills/<skill>/` paths; the skill
+  invocation already prints its base directory.
+- Long, rarely-needed procedures go in reference files beside `SKILL.md` (`haiku.md`, `e2e.md`,
+  `publishing.md`, …), read on demand.
 
 ---
 

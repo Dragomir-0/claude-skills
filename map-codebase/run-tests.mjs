@@ -5,5 +5,7 @@ import './test-map.mjs'
 import './test-stacks.mjs'
 import './test-edges.mjs'
 import './test-improvements.mjs'
+import './test-links.mjs'
+import './test-claudemd.mjs'
 
 process.exit(await run())
